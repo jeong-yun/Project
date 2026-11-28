@@ -400,6 +400,42 @@ def _undo(p: CleanupProposal, key: str) -> None:
     st.session_state.setdefault("merge_undone", set()).add(_proposal_key(p))
 
 
+def render_new_lessons(team: Team, lessons: list, run_id: str, merged: list[CleanupProposal], key: str) -> None:
+    """이번 결정에서 생긴 교훈 — 문장을 보여 주고 바로 끌 수 있게 한다 (교훈은 승인 단계 없이 저장하자마자 켜진다).
+
+    끄면 다음 업무부터 프롬프트에 들어가지 않는다. 지우지 않아 여기서나 📚 교훈 관리에서 다시 켤 수 있다.
+    같은 피드백이 다시 와서 자동으로 합쳐진 교훈에는 단추를 두지 않는다 — 이미 꺼져 있고 합친 교훈이 대신 들어간다
+    (여기서 다시 켜면 같은 지시가 두 번 들어간다. 되돌리기는 아래 '🔁' 칸 — render_merged).
+    저장소가 없거나 저장된 줄을 찾지 못하면 문장만 보여 준다.
+    """
+    ctx = _context()
+    names = _names(team, ctx.ranks)
+    rows: dict[str, dict] = {}  # {팀원 id: 이번 실행에서 저장된 교훈 줄} — 결정 한 번에 팀원마다 교훈 하나
+    if ctx.storage is not None:
+        for r in ctx.storage.list_lessons(team.id):  # 최신 먼저
+            if r["run_id"] == run_id:
+                rows.setdefault(r["agent_id"], r)
+    undone = st.session_state.get("merge_undone", set())
+    absorbed = {p.new_id: p.merged_id for p in merged if _proposal_key(p) not in undone}
+    if rows:
+        st.caption("교훈은 저장하자마자 켜집니다. 문장이 이상하면 ⏸ 끄기를 누르세요 — 지우지 않아 다시 켤 수 있고, 문장은 📚 교훈 관리에서 고칩니다.")
+    _show_flash(key)
+    for lesson in lessons:
+        row = rows.get(lesson.agent_id)
+        c_text, c_switch = st.columns([5, 1])
+        c_text.markdown(f"- **{names.get(lesson.agent_id, lesson.agent_id)}** {'👍' if lesson.kind == 'praise' else '🔧'} {lesson.lesson}")
+        if row is None:
+            continue
+        if row["id"] in absorbed:
+            c_text.caption(f"🔁 기존 교훈과 합쳐 #{absorbed[row['id']]} 로 들어갑니다 — 아래 칸에서 되돌릴 수 있습니다.")
+            continue
+        if not row["active"]:
+            c_text.caption("⏸ 꺼 둠 — 다음 업무 프롬프트에 들어가지 않습니다.")
+        c_switch.button("⏸ 끄기" if row["active"] else "▶ 다시 켜기", key=f"new_lesson_toggle_{row['id']}", on_click=_set_active,
+                        args=(row["id"], not row["active"], key), use_container_width=True,
+                        help="끈 교훈은 프롬프트에 들어가지 않지만 지워지지 않아 다시 켤 수 있습니다.")
+
+
 def render_merged(team: Team, merged: list[CleanupProposal], key: str) -> None:
     """같은 피드백이 다시 와서 자동으로 합친 교훈 — 무엇을 합쳤는지 알리고 되돌릴 수 있게 한다."""
     ctx = _context()

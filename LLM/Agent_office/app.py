@@ -1695,9 +1695,8 @@ def render_final_and_decision(run: dict, run_key: tuple) -> None:
                                mime=MIME.get(path.suffix) or mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                                use_container_width=True)
     st.markdown("##### 📚 에이전트별 피드백 (다음 업무부터 프롬프트에 반영)")
-    for lesson in run["lessons"]:
-        icon = "👍" if lesson.kind == "praise" else "🔧"
-        st.markdown(f"- **{name_of(lesson.agent_id)}** {icon} {lesson.lesson}")
+    # 새 교훈마다 '⏸ 끄기' — 교훈은 승인 단계 없이 바로 켜지므로, 문장을 본 자리에서 끌 수 있게 한다
+    prompt_ui.render_new_lessons(team, run["lessons"], run["run_id"], run.get("merged") or [], key=f"new_{run['run_id']}")
     # 이번 업무의 교훈 가운데 공개 knowledge/ 로 내보내지 않은 것 (core/feedback_sync.py — 전체 목록은 knowledge/교훈.md 머리에)
     held = [w for w in (storage.last_feedback_sync or {}).get("held", []) if w["run_id"] == run["run_id"]]
     if held_note := withheld_note(held):

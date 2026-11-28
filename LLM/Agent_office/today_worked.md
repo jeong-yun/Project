@@ -2998,6 +2998,21 @@
   - GitHub 검사 파일(`secret-scan.yml`)의 새 줄은 올린 뒤 GitHub 에서 처음 돈다.
 - 다음 할 일: 교훈을 '승인한 것만 켜기 / 고른 것만 공개' 로 바꿀지 정하기. 지도의 바깥 스크립트를 저장소에 두거나 해시 붙이기. `tools/prepush`·AI_Agent 테스트를 GitHub 검사에도 넣을지 정하기.
 
+**⏸ 결정 결과 화면에서 새 교훈 바로 끄기 (`prompt_ui.render_new_lessons`)**
+- 배경: 모델이 쓴 교훈은 승인 단계 없이 저장하자마자 켜지고 다음 업무마다 프롬프트에 들어간다 (위 점검의 남은 한계).
+  승인제로 바꾸면 결정할 때마다 한 번 더 눌러야 하고 저장 구조도 바꿔야 해서, 지금 흐름은 두고 '본 자리에서 바로 끄기'만 더하기로 했다 (사용자 결정).
+- 작업: 결정 결과 화면 '📚 에이전트별 피드백'의 새 교훈마다 **⏸ 끄기** 단추. 누르면 그 교훈이 꺼지고(지우지 않음) **▶ 다시 켜기** 로 바뀐다.
+  꺼진 교훈 아래에 '⏸ 꺼 둠 — 다음 업무 프롬프트에 들어가지 않습니다'를 보여 준다. 같은 피드백이 다시 와서 자동으로 합쳐진 교훈에는 단추를 두지 않고
+  '기존 교훈과 합쳐 #번호 로 들어갑니다 — 아래 칸에서 되돌릴 수 있습니다'를 보여 준다 (여기서 다시 켜면 같은 지시가 두 번 들어간다).
+- 기술: 새 화면 코드를 따로 만들지 않고 📚 교훈 관리의 켜기·끄기(`prompt_ui._set_active` → `storage.update_lesson`)를 그대로 쓴다.
+  이번 실행의 교훈 줄은 `lessons.run_id` 로 찾는다. 저장소가 없거나 줄을 찾지 못하면 전처럼 문장만 보여 준다.
+- 테스트: 먼저 실패 확인(4건) → 통과. `tests/test_new_lesson_off.py` — 끄기·다시 켜기와 DB 값, 합쳐진 교훈에는 단추 없음, 저장소 없을 때 문장만,
+  앱에서 채택한 뒤 결과 화면에 교훈 수만큼 단추가 있고 누르면 그 교훈만 꺼지는지(가짜 모델). Agent Office 전체 **1,667 통과**(11분 13초, 실패 0, 건너뜀 1).
+  화면 확인: 가짜 교훈·임시 DB 로 이 부분만 띄워 단추를 눌러 봄 — 꺼짐 표시·안내 문구·합쳐진 교훈의 안내가 뜻대로 나옴.
+- 성과: 문장이 이상한 교훈을 📚 교훈 관리까지 가지 않고 결과 화면에서 한 번에 끌 수 있다.
+- 확인 못 한 것: 진짜 모델로 만든 교훈으로는 눌러 보지 않았다 (실제 업무 화면 전체가 아니라 그 부분만 띄워 봄).
+- 다음 할 일: 써 보고 부족하면 승인제('승인한 것만 켜기')나 '고른 것만 공개'를 다시 검토.
+
 ## 누적 요약
 
 - **핵심 역량 키워드**: Multi-Agent System(Supervisor 패턴), LangGraph(Human-in-the-loop·interrupt·체크포인트), LangChain, LLM-as-a-Judge(심각도 등급·Best-of-N), Self-Correction, 평가 하네스(PRM/ORM), RLVR 응용 결정론적 검증, Multi-LLM Orchestration(OpenAI · Anthropic · Google · Upstage · 무료 모델 FreeLLMAPI · Claude 구독 CLI), 계층형 모델 거버넌스(팀원별 모델 선택·상하 관계 상한·대안 상한), 장애 대응(재시도·폴백·쿨다운), 동시성(의존성 스케줄링·provider 세마포어), 멀티모달(비전·오디오 이해), 생성 오디오(Gemini Lyria) + DSP 후처리(pedalboard·LUFS), CAD/BIM(shapely·ezdxf·trimesh·IFC), 제약 최적화(OR-Tools CP-SAT), Prompt Engineering(Desired State·CoT·Few-shot), Streamlit, Git 자동화, LLM 비용 관측(토큰·추정 비용·키별 집계), 설정 기반(Config-driven) 설계, pytest 모의 모델 테스트
