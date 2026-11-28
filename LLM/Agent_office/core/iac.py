@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -761,18 +761,46 @@ def scan_files(files: dict[str, str]) -> ScanResult:
     return ScanResult(findings, errors, inventory, known)
 
 
+def _is_link(p: Path) -> bool:
+    """심볼릭 링크·윈도우 정션인가. 정션은 폴더에만 있고 is_symlink 로는 보이지 않는다(3.11) → 폴더는 풀어 본 경로가 제 경로와
+    다르면 링크로 본다 (p 의 부모 폴더는 이미 풀어 둔 진짜 경로). 파일까지 풀어 보면 큰 폴더에서 약 5배 느려져 폴더만 풀어 본다."""
+    try:
+        return p.is_symlink() or (p.is_dir() and p.resolve() != p)
+    except (OSError, RuntimeError):  # 풀 수 없는 것(고리 등)도 읽지 않는다. 3.11 은 고리에서 RuntimeError
+        return True
+
+
+def plain_files(root: Path) -> dict[str, Path]:
+    """root 아래 진짜 파일 {상대 경로: 파일} (이름순) — 숨김(. 으로 시작) 폴더·파일과 링크는 빼고, 그 안으로 들어가지도 않는다.
+
+    링크를 따라가면 고른 폴더 밖 파일의 글이, 숨김 폴더(.git 등)를 읽으면 고르지 않은 글이 모델 프롬프트로 나간다.
+    rglob 은 윈도우 정션 안으로 들어가고 링크·오류를 다루는 방식이 파이썬 버전마다 달라, 폴더를 직접 걷는다.
+    """
+    root = root.resolve()  # 고른 폴더 자체가 링크인 것은 괜찮다 (사용자가 직접 고른 곳)
+    found, todo = [], [root]
+    while todo:
+        folder = todo.pop()
+        try:
+            entries = list(folder.iterdir())
+        except OSError:  # 열 수 없는 폴더는 건너뛴다
+            continue
+        for p in entries:
+            if p.name.startswith(".") or _is_link(p):
+                continue
+            if p.is_dir():
+                todo.append(p)
+            elif p.is_file():
+                found.append(p)
+    return {p.relative_to(root).as_posix(): p for p in sorted(found)}
+
+
 def read_dir(path: str | Path) -> dict[str, str]:
-    """폴더 안 IaC 파일 {상대 경로: 내용} — 종류를 아는 파일만, 숨김 폴더·.terraform 은 뺀다."""
+    """폴더 안 IaC 파일 {상대 경로: 내용} — 종류를 아는 파일만, 숨김 폴더·.terraform·링크는 뺀다."""
     root = Path(path)
     root = root if root.is_absolute() else BASE_DIR / root
     if not root.is_dir():
         raise FileNotFoundError(f"IaC 폴더가 없습니다: {root}")
-    out = {}
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root).as_posix()
-        if p.is_file() and file_kind(rel) and not any(part.startswith(".") for part in Path(rel).parts):
-            out[rel] = p.read_text(encoding="utf-8", errors="replace")
-    return out
+    return {rel: p.read_text(encoding="utf-8", errors="replace") for rel, p in plain_files(root).items() if file_kind(rel)}
 
 
 # ─── 외부 스캐너 (선택) ─────────────────────────────────────────────────
@@ -843,6 +871,13 @@ def available_scanners() -> list[str]:
     return [name for name in EXTERNAL if shutil.which(name)]
 
 
+def safe_rel(name: str) -> bool:
+    """폴더 안에 머무는 상대 경로 이름인가 — 절대 경로·드라이브(C:)·'..' 가 있으면 아니다.
+    윈도우식 표기(역슬래시·드라이브)는 리눅스에서도 같게 본다 (같은 이름이 OS 에 따라 통과하지 않게)."""
+    p = PureWindowsPath(name)
+    return not p.anchor and ".." not in p.parts
+
+
 def run_external(files: dict[str, str], tools: list[str] | None = None, timeout: int = EXTERNAL_TIMEOUT_SEC) -> tuple[list[Finding], list[str]]:
     """설치된 외부 스캐너로 임시 폴더 사본을 검사 — (발견, 메모). 도구가 없거나 실패해도 예외 없이 메모만 남긴다."""
     tools = available_scanners() if tools is None else tools
@@ -852,6 +887,11 @@ def run_external(files: dict[str, str], tools: list[str] | None = None, timeout:
         return found, notes
     with tempfile.TemporaryDirectory(prefix="iac_scan_") as tmp:
         root = Path(tmp)
+        # 임시 폴더 밖을 가리키는 이름은 쓰지 않는다 — 붙여 넣은 글이 그 경로의 파일을 덮어쓰지 않게 (이름 검사 + 실제로 풀어 본 경로)
+        real = root.resolve()
+        outside = [rel for rel in files if not (safe_rel(rel) and (root / rel).resolve().is_relative_to(real))]
+        notes += [f"{rel}: 파일 이름이 임시 폴더 밖을 가리켜 외부 스캐너 검사에서 뺐습니다 (main.tf 처럼 상대 경로 이름이면 검사합니다)." for rel in outside]
+        files = {rel: text for rel, text in files.items() if rel not in outside}
         for rel, text in files.items():
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding="utf-8")

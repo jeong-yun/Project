@@ -11,6 +11,7 @@
 
 큰 그림: 가로가 MAX_WIDTH 를 넘으면 줄이고, 줄인 뒤에도 세로가 TILE_HEIGHT 를 넘는 긴 화면 캡처는
 위에서 아래로 조각(조금씩 겹침)으로 잘라 한 번의 호출에 순서대로 넣는다.
+PDF 쪽은 PDF_SCALE 배율로 그리되, 쪽이 커서 그림이 MAX_PDF_PIXELS 를 넘으면 그 한도에 맞게 배율을 줄인다 (pdf_scale).
 """
 
 import base64
@@ -31,6 +32,8 @@ TILE_HEIGHT = 2000  # 이보다 긴 그림은 조각으로 자른다
 TILE_OVERLAP = 80  # 조각 사이 겹치는 높이 (줄이 잘려 사라지지 않게)
 MAX_TILES = 8  # 그림 하나의 최대 조각 수 (넘으면 더 줄여서 맞춘다)
 PDF_SCALE = 2.0  # PDF 쪽을 그림으로 바꿀 때 배율 (72dpi × 2)
+MAX_PDF_PIXELS = 40_000_000  # PDF 한 쪽 그림의 최대 화소 수 — A0·ARCH E 도면을 2배율로 그린 크기(약 3,600만)까지는 그대로 그린다
+PDF_PAGE_ODD = "PDF 쪽 크기가 비정상이라 그림으로 바꾸지 않았습니다 — 그 쪽을 그림(PNG·JPG)으로 저장해 올려 주세요."
 
 
 READ_IMAGES = model_caps.JobNeeds(vision=True, label="사진 읽기")  # 옮겨 적기는 형식 출력이 필요 없다
@@ -116,14 +119,27 @@ def prepare_image(data: bytes) -> list[bytes]:
     return out
 
 
+def pdf_scale(width: float, height: float) -> float:
+    """쪽 크기(pt) → 그릴 배율. 보통 쪽은 PDF_SCALE 그대로, 그림이 MAX_PDF_PIXELS 를 넘을 큰 쪽만 한도에 맞게 줄인다.
+
+    쪽 크기는 파일에 적힌 값이라 믿을 수 없다 — 그대로 2배율로 그리면 작은 PDF 하나가 수 GB 짜리 그림이 된다.
+    """
+    area = width * height
+    scale = min(PDF_SCALE, (MAX_PDF_PIXELS / area) ** 0.5) if area > 0 else 0.0
+    # 한 변이 1화소도 안 되는 쪽(크기 0 · 극단적으로 길쭉함 · 숫자가 아님)은 화소 수가 올림되어 한도가 듣지 않는다 → 그리지 않는다
+    if not min(width, height) * scale >= 1:
+        raise ValueError(PDF_PAGE_ODD)
+    return scale
+
+
 def pdf_page_png(data: bytes, index: int = 0) -> bytes:
-    """PDF 한 쪽 → PNG (pypdfium2)."""
+    """PDF 한 쪽 → PNG (pypdfium2). 그릴 수 없는 쪽 크기면 ValueError (부르는 쪽이 화면에 안내한다)."""
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(data)
     try:
         page = pdf[index]
-        image = page.render(scale=PDF_SCALE).to_pil()
+        image = page.render(scale=pdf_scale(*page.get_size())).to_pil()
         page.close()
     finally:
         pdf.close()

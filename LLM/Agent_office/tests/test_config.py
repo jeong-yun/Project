@@ -9,6 +9,7 @@ import pytest
 from core.config import (
     ConfigError,
     default_org,
+    in_teams_dir,
     list_teams,
     load_skills,
     load_team,
@@ -138,3 +139,52 @@ def test_streamlit_config_accepts_only_this_pc_host_names():
         f"{allowed}('http://127.0.0.1:8600', '127.0.0.1:8600'), "
         f"{allowed}('http://rebind.example:8501', 'rebind.example:8501'))"
     ) == "(['127.0.0.1', 'localhost'], True, True, False)"
+
+
+# ─── skills_from 은 teams/ 안의 폴더만 (보안 점검 run-1) ─────────────────────
+# teams/ 밖을 가리키는 항목을 받으면 그 폴더의 *.md 가 그 팀 모든 에이전트의 프롬프트에 들어가 모델 제공처로 나간다.
+# 전에는 'teams/ 에 이어 붙인 경로가 폴더인가'만 봐서 '..' 나 절대 경로도 통과했다.
+
+
+def _team_with(skills_from: list[str]) -> Team:
+    org = OrgNode(id="lead", rank="team_lead", name="팀장", children=[OrgNode(id="a", rank="staff")])
+    return Team(id="x", name="x 팀", description="x 설명", org=org, skills_from=skills_from)
+
+
+@pytest.mark.parametrize("entry", ["..", "../core", "_shared/../../core", "_shared/style/../../../core", "..\\core",
+                                   ".", "", "C:/"])
+def test_skills_from_outside_teams_is_rejected(ranks, models, entry):
+    with pytest.raises(ConfigError, match="skills_from 에 teams/ 밖"):
+        validate_config(ranks, models, [_team_with([entry])])
+
+
+def test_skills_from_absolute_path_is_rejected(ranks, models, tmp_path):
+    for entry in (str(tmp_path), tmp_path.as_posix()):  # 실제로 있는 폴더여도 받지 않는다
+        with pytest.raises(ConfigError, match="skills_from 에 teams/ 밖"):
+            validate_config(ranks, models, [_team_with([entry])])
+
+
+def test_shared_skill_folders_stay_valid(ranks, models):
+    validate_config(ranks, models, [_team_with(["_shared/style", "_shared/travel"])])
+    used = {d for t in list_teams() for d in t.skills_from}
+    assert used and all(in_teams_dir(d) for d in used)  # 지금 팀들이 쓰는 값('_shared/<이름>')은 모두 그대로 된다
+    with pytest.raises(ConfigError, match="skills_from 에 없는 폴더"):  # teams/ 안이지만 없는 폴더는 예전 안내 그대로
+        validate_config(ranks, models, [_team_with(["_shared/없는폴더"])])
+
+
+def test_load_skills_never_reads_outside_teams(tmp_path, monkeypatch):
+    """검사를 거치지 않은 team.yaml 이어도 (손으로 고친 파일·실행 중 바뀐 파일) teams/ 밖의 *.md 는 프롬프트에 넣지 않는다."""
+    from core import config
+
+    teams = tmp_path / "teams"
+    for folder, name, text in (("t1/skills", "own.md", "OWN-SKILL"), ("_shared/ok", "shared.md", "SHARED-SKILL")):
+        (teams / folder).mkdir(parents=True)
+        (teams / folder / name).write_text(text, encoding="utf-8")
+    (tmp_path / "marker.md").write_text("OUTSIDE-MARKER", encoding="utf-8")
+    (teams / "t1" / "team.yaml").write_text(f"name: t1\nskills_from: ['..', '{tmp_path.as_posix()}', _shared/ok]\n",
+                                            encoding="utf-8")
+    monkeypatch.delenv("AGENT_OFFICE_KNOWLEDGE_DIR", raising=False)
+    monkeypatch.setattr(config, "TEAMS_DIR", teams)
+    skills = load_skills("t1")
+    assert "OUTSIDE-MARKER" not in skills
+    assert "SHARED-SKILL" in skills and "OWN-SKILL" in skills

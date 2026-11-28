@@ -11,6 +11,7 @@
   .csv · .json · .yaml · .log · .py · .sql · .tf : 글 그대로 (PLAIN_SUFFIXES — 📎 첨부 파일, core/tools/attachments.py)
 
 큰 파일은 MAX_CHARS 까지만, PDF 는 MAX_PAGES 쪽까지만 읽고 그 사실을 notes 에 남긴다.
+압축된 문서(.docx · .hwpx · .hwp)는 풀린 크기가 MAX_UNPACKED 를 넘으면 읽지 않는다 (DocReadError — 작은 파일이 풀려 메모리를 다 쓰지 않게).
 """
 
 import io
@@ -26,6 +27,16 @@ SUFFIXES = ("docx", "pdf", "hwp", "hwpx", "md", "txt")
 PLAIN_SUFFIXES = ("csv", "json", "yaml", "yml", "log", "py", "sql", "tf")  # 글 그대로 읽는 자료·설정·코드 파일
 MAX_CHARS = 30_000  # 파일 하나에서 읽는 최대 글자 수
 MAX_PAGES = 40  # PDF 최대 쪽 수
+MAX_UNPACKED = 100 * 1024 * 1024  # 압축된 문서(.docx·.hwpx·.hwp) 하나를 풀어 읽는 최대 바이트 수 — 몇 KB 파일이 풀려 수 GB 가 되는 것을 막는다
+# 그중 읽어서 구조로 만드는 부분(.hwpx 구역 XML · .hwp 본문 · .docx 의 XML 부품)의 한도 — 풀린 1MB 를 읽는 데 메모리가
+# 수십 MB 든다 (이 PC 실측: .hwpx 약 27배 · .hwp 약 39배). 전체 한도만 두면 크기를 정직하게 적은 100KB 파일도 수 GB 를 쓴다.
+MAX_PARSED = 16 * 1024 * 1024
+PARSED_ENDS = (".xml", ".rels")  # zip 안에서 '읽어서 구조로 만드는' 파일 (그림 같은 나머지는 풀어 두기만 한다)
+MAX_MEMBERS = 10_000  # zip(.docx·.hwpx) 안에 든 파일 수 한도
+TOO_BIG = (f"문서 안의 내용이 너무 커서 읽지 않았습니다 (글·구조 부분이 {MAX_PARSED // 2 ** 20}MB 를 넘거나, 압축을 풀면 "
+           f"{MAX_UNPACKED // 2 ** 20}MB 를 넘거나, 안에 든 파일이 너무 많음). "
+           "문서를 나눠 저장하거나 필요한 부분만 새 문서로 옮겨 올려 주세요.")
+ODD_ZIP = "문서 안의 압축 방식이 Word·한글이 쓰는 방식이 아니라 읽지 않았습니다. 원래 프로그램에서 다시 저장해 올려 주세요."
 HWP_ADVICE = "한글에서 '다른 이름으로 저장'으로 .hwpx(또는 .docx·.pdf)로 저장해 올려 주세요."
 DRM_MARKS = (b"SCDSA",)  # 문서보안(DRM) 암호화 파일의 머리
 DRM_ADVICE = ("회사 문서보안(DRM)으로 암호화된 파일이라 내용을 읽을 수 없습니다. DRM 을 해제(반출 신청 등)한 파일이나, "
@@ -58,11 +69,15 @@ class DocText:
 # 그대로 두면 python-docx 가 'All strings must be XML compatible' 로 멈춰 Word 를 못 만들고 채택 저장까지 실패했다 (2026-11-05).
 XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 
+# 줄 끝 공백(빈칸·탭·줄 바꿈 없는 공백) — 공백 묶음의 첫 글자에서만 맞추기 시작한다 ((?<!…)).
+# 묶음 안의 글자마다 다시 훑으면, 줄바꿈이 뒤따르지 않는 긴 공백에서 시간이 길이의 제곱으로 늘어난다.
+LINE_END_SPACE = re.compile("(?<![ \t\u00a0])[ \t\u00a0]+\n")
+
 
 def _clean(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n").replace("\x0b", "\n")
     text = XML_BAD.sub("", text)
-    text = re.sub(r"[ \t ]+\n", "\n", text)
+    text = LINE_END_SPACE.sub("\n", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -126,6 +141,39 @@ def _pictures(element, part) -> list[DocImage]:
     return out
 
 
+def _unzip(archive: zipfile.ZipFile, names: list[str], upload_size: int):
+    """zip 안 파일을 names 순서대로 하나씩 푼다 — zip 에 적힌 크기를 합쳐 MAX_UNPACKED 를(XML 은 MAX_PARSED 를) 넘으면 DocReadError.
+
+    적힌 크기는 거짓일 수 있다. archive.read 는 적힌 크기가 작아도 압축을 끝까지 푼 뒤에 자르므로,
+    적힌 크기만큼만 읽어(read(n)) 실제로 푸는 양을 위에서 검사한 합계 안에 묶는다.
+    """
+    infos = [archive.getinfo(name) for name in names]
+    # '저장'·deflate 가 아닌 방식(bzip2·LZMA)은 옛 파이썬의 zipfile 이 read(n) 으로 푸는 양을 묶지 못한다 — Word·한글은 쓰지 않는 방식
+    if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in infos):
+        raise DocReadError(ODD_ZIP)
+    parsed = sum(i.file_size for i in infos if i.filename.lower().endswith(PARSED_ENDS))
+    if (len(archive.infolist()) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_UNPACKED or parsed > MAX_PARSED
+            or sum(i.compress_size for i in infos) > upload_size):  # 마지막 조건 = 같은 압축 자료를 여러 파일이 가리킨다
+        raise DocReadError(TOO_BIG)
+    for info in infos:
+        with archive.open(info) as member:
+            yield member.read(info.file_size)
+
+
+def _stored_zip(data: bytes) -> io.BytesIO:
+    """zip(.docx) → 안의 파일을 한도 안에서 풀어, 압축 없이 다시 담은 zip.
+
+    python-docx 는 zip 에 적힌 크기를 믿고 부품을 통째로 푼다. 미리 풀어 둔 사본을 넘기면 메모리에 올라가는 양이 MAX_UNPACKED 로 묶인다.
+    """
+    archive = zipfile.ZipFile(io.BytesIO(data))
+    names = list(dict.fromkeys(archive.namelist()))  # 같은 이름이 여러 번이면 zipfile 은 마지막 것을 읽는다 — 한 번만 담는다
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as stored:
+        for name, part in zip(names, _unzip(archive, names, len(data))):
+            stored.writestr(name, part)
+    return out
+
+
 def read_docx_full(data: bytes) -> DocxRead:
     """Word → 글 (문단과 표를 문서 순서대로) + 절 제목 + 표 머리글 + 그림.
 
@@ -137,7 +185,9 @@ def read_docx_full(data: bytes) -> DocxRead:
     from docx.text.paragraph import Paragraph
 
     try:
-        document = docx.Document(io.BytesIO(data))
+        document = docx.Document(_stored_zip(data))
+    except DocReadError:  # 한도를 넘는 파일 — 안내 문장 그대로
+        raise
     except Exception as e:  # noqa: BLE001 — 깨진 파일·다른 형식
         raise DocReadError(f"Word(.docx) 파일을 열지 못했습니다 ({type(e).__name__}). 파일이 손상되지 않았는지 확인하세요.") from e
     out = DocxRead("", "")
@@ -150,6 +200,14 @@ def read_docx_full(data: bytes) -> DocxRead:
             marks.append(FIGURE_MARK.format(n=len(out.images)))
         return " ".join([text, *marks]).strip() if marks else text
 
+    style_names: dict = {}  # {스타일 id: 이름} — 이름 찾기(para.style)는 문단마다 문서 스타일표를 훑어 느리다 (문단 하나에 약 0.7ms)
+
+    def style_name(para) -> str:
+        style_id = para._p.style  # 문단에 적힌 스타일 id (없으면 None = 기본 스타일)
+        if style_id not in style_names:
+            style_names[style_id] = (para.style.name if para.style is not None else "") or ""
+        return style_names[style_id]
+
     lines: list[str] = []
     n_para = n_table = 0
     for child in document.element.body.iterchildren():
@@ -157,10 +215,10 @@ def read_docx_full(data: bytes) -> DocxRead:
         if tag == "p":
             para = Paragraph(child, document)
             n_para += 1
-            lines.append(with_figures(para.text, child))
-            style = (para.style.name if para.style is not None else "") or ""
-            if para.text.strip() and style.lower().startswith(HEADING_STYLES):
-                out.headings.append(para.text.strip())
+            text = para.text
+            lines.append(with_figures(text, child))
+            if text.strip() and style_name(para).lower().startswith(HEADING_STYLES):  # 빈 문단은 스타일을 찾지 않는다
+                out.headings.append(text.strip())
         elif tag == "tbl":
             table = Table(child, document)
             n_table += 1
@@ -174,14 +232,21 @@ def read_docx_full(data: bytes) -> DocxRead:
     return out
 
 
-MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", re.M)
-MD_TABLE_HEAD = re.compile(r"^\s*\|(.+)\|\s*\n\s*\|?\s*:?-{3,}", re.M)
+# 제목·표 머리글 — 줄 앞 공백과 제목은 한 줄 안에서만 맞춘다 ([^\S\n] = 줄바꿈이 아닌 공백).
+# 옛 식은 이웃한 반복(\s* 와 .+? 등)이 같은 공백을 나눠 가져, 긴 공백·빈 줄에서 시간이 길이의 제곱·세제곱으로 늘었다.
+MD_HEADING = re.compile(r"^[^\S\n]{0,3}#{1,6}[^\S\n]+(\S.*)$", re.M)  # 꼬리(공백·닫는 #)는 _heading_text 가 뗀다
+MD_TABLE_HEAD = re.compile(r"^[^\S\n]*\|(.+)\|[^\S\n]*\n\s*(?:\|\s*)?:?-{3,}", re.M)
+
+
+def _heading_text(rest: str) -> str:
+    """'# ' 뒤 글에서 꼬리(공백 · 닫는 # · 공백)를 뗀다. 모두 꼬리면 첫 글자만 남긴다 (예: '# ###' → '#')."""
+    return rest.rstrip().rstrip("#").rstrip() or rest[:1]
 
 
 def md_structure(text: str) -> tuple[list[str], list[list[str]]]:
     """마크다운 → (절 제목, 표 머리글). 코드 블록 안은 보지 않는다."""
     text = re.sub(r"```.*?```", "", text or "", flags=re.S)
-    heads = [m.group(1).strip() for m in MD_HEADING.finditer(text)]
+    heads = [_heading_text(m.group(1)) for m in MD_HEADING.finditer(text)]
     tables = [[c.strip() for c in m.group(1).split("|") if c.strip()] for m in MD_TABLE_HEAD.finditer(text)]
     return heads, [t for t in tables if t]
 
@@ -228,9 +293,17 @@ def read_hwpx(data: bytes) -> tuple[str, str]:
                       key=lambda n: int(re.search(r"\d+", n.rsplit("/", 1)[-1]).group()))
     if not sections:
         raise DocReadError("한글(.hwpx) 안에 본문(Contents/section*.xml)이 없습니다.")
+
+    def roots():
+        """구역마다 XML 뿌리 — 한도 안에서만 풀고(_unzip), 풀리지 않거나 XML 이 아닌 구역은 읽을 수 없는 파일로 안내한다."""
+        try:
+            for xml in _unzip(archive, sections, len(data)):
+                yield ElementTree.fromstring(xml)
+        except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError) as e:
+            raise DocReadError("한글(.hwpx) 본문을 읽지 못했습니다 (손상됐거나 암호가 걸린 파일일 수 있음). " + HWP_ADVICE) from e
+
     lines: list[str] = []
-    for name in sections:
-        root = ElementTree.fromstring(archive.read(name))
+    for root in roots():
         for para in root.iter():
             if para.tag.rsplit("}", 1)[-1] != "p":
                 continue
@@ -311,13 +384,19 @@ def read_hwp(data: bytes) -> tuple[str, str]:
         if not sections:
             raise DocReadError("한글 문서에 본문(BodyText)이 없습니다. " + HWP_ADVICE)
         paras: list[str] = []
+        # 구역을 모두 합친 한도 — 읽은 스트림과 푼 내용을 다 센다 (같은 스트림을 여러 구역이 가리켜도 묶인다). 본문은 모두 읽어서 구조로 만든다
+        room = min(MAX_UNPACKED, MAX_PARSED)
         for entry in sections:
             raw = ole.openstream(entry).read()
-            if compressed:
+            room -= len(raw)
+            if compressed and room >= 0:
                 try:
-                    raw = zlib.decompressobj(-15).decompress(raw)
+                    raw = zlib.decompressobj(-15).decompress(raw, room + 1)  # 남은 한도 + 1바이트까지만 푼다
                 except zlib.error as e:
                     raise DocReadError("한글 문서 본문을 풀지 못했습니다. " + HWP_ADVICE) from e
+                room -= len(raw)
+            if room < 0:
+                raise DocReadError(TOO_BIG)
             paras += [_hwp_para_text(payload).rstrip("\n") for tag, payload in _hwp_records(raw) if tag == HWPTAG_PARA_TEXT]
     finally:
         ole.close()

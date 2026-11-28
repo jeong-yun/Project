@@ -33,6 +33,12 @@ def _dump(data) -> str:
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)
 
 
+def _one_line(text) -> str:
+    """주석 한 줄에 넣을 글 — 줄바꿈·제어 문자를 빈칸으로 바꾼다.
+    줄이 바뀌면 그 뒤는 주석이 아니라 team.yaml 의 설정 줄이 되고, 제어 문자가 있으면 YAML 로 읽히지 않는다."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+
+
 def pick_color(used: set[str]) -> str:
     return next((c for c in COLORS if c.upper() not in {u.upper() for u in used}), DEFAULT_COLOR)
 
@@ -63,17 +69,18 @@ def draft(p: dict, question: str, rank_ids: list[str], used_colors: set[str] = f
         "tools": [],  # 위험한 도구(웹 검색 등)는 기본으로 끈다 — 필요하면 사람이 켠다
         "tasks": [],
     }
-    tools_note = "\n".join(f"#   - {t}" for t in p.get("tools_needed") or []) or "#   - (없음)"
+    tools_note = "\n".join(f"#   - {_one_line(t)}" for t in p.get("tools_needed") or []) or "#   - (없음)"
     header = (f"# 🛎 인포메이션 센터가 만든 초안 ({datetime.now():%Y-%m-%d}) — teams/_template/team.yaml 바탕\n"
-              f"# 원래 질문: {' '.join(question.split())[:120]}\n"
+              f"# 원래 질문: {_one_line(question)[:120]}\n"
               "# 필요한 도구 (제안 — 아직 켜지 않음. 쓸 수 있는 툴만 tools 에 적을 수 있다: web_search 등 core/tools):\n"
               f"{tools_note}\n")
     return _dump(dept), header + _dump(team)
 
 
 def validate(dept_text: str, team_text: str, *, team_ids: set[str], dept_ids: set[str], ranks, models,
-             teams_dir: Path | None = None) -> tuple[dict, dict]:
-    """(부서 dict, team.yaml dict) — 문제가 있으면 DeptBuildError (사람이 읽을 이유)."""
+             teams_dir: Path | None = None, legacy_ids: set[str] = frozenset()) -> tuple[dict, dict]:
+    """(부서 dict, team.yaml dict) — 문제가 있으면 DeptBuildError (사람이 읽을 이유).
+    legacy_ids = 지금 있는 팀들이 이어 받는 옛 팀 id (team.yaml 의 legacy.team) — 새 팀 id 로 쓸 수 없다."""
     try:
         dept = yaml.safe_load(dept_text)
         team = yaml.safe_load(team_text)
@@ -95,6 +102,8 @@ def validate(dept_text: str, team_text: str, *, team_ids: set[str], dept_ids: se
         raise DeptBuildError(f"팀 id '{tid}' — 영문 소문자로 시작하는 소문자·숫자·밑줄 2~31자여야 합니다.")
     if tid in team_ids or (Path(teams_dir or TEAMS_DIR) / tid).exists():
         raise DeptBuildError(f"팀 id '{tid}' 는 이미 있습니다.")
+    if tid in legacy_ids:  # 저장하면 모든 팀을 함께 보는 설정 검사(validate_config)가 실패해 앱이 멈춘다
+        raise DeptBuildError(f"팀 id '{tid}' 는 다른 팀이 이어 받고 있는 옛 팀 id 입니다 — 다른 id 를 적어 주세요.")
     head = dept.get("head")
     if head is not None and not isinstance(head, dict):
         raise DeptBuildError("head 는 {name, persona} 모양이어야 합니다.")
@@ -104,6 +113,9 @@ def validate(dept_text: str, team_text: str, *, team_ids: set[str], dept_ids: se
         raise DeptBuildError(f"team.yaml 이 팀 형식과 맞지 않습니다 — {e}") from e
     if model.org is None or not model.org.children:
         raise DeptBuildError("조직도(org)에 팀장과 팀원(children)이 있어야 합니다.")
+    if model.legacy and model.legacy.team in team_ids:  # 아래 validate_config 는 새 팀 하나만 봐서 기존 팀과 겹침을 모른다
+        raise DeptBuildError(f"legacy.team '{model.legacy.team}' 는 지금 있는 팀입니다 — 지금은 없는 옛 팀 id 만 적을 수 있습니다 "
+                             "(옛 기록을 이어 받지 않으면 legacy 줄을 지워 주세요). 그대로 저장하면 앱이 설정 오류로 멈춥니다.")
     try:
         validate_config(ranks, models, [model])
     except ConfigError as e:

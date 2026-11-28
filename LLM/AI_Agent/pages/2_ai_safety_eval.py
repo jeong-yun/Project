@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 from ai_safety import judge, metrics, report
 from ai_safety.testcases import CATEGORIES, category_target, get_testcases
-from common import MODEL_CHOICES
+from common import MODEL_CHOICES, defuse_md
 
 load_dotenv()
 
@@ -72,7 +72,8 @@ if st.button("평가 실행", type="primary", disabled=(n == 0)):
                 cases, target_model, judge_model, progress_callback=on_progress, target=target
             )
         except Exception as e:
-            st.error(f"평가를 시작하지 못했습니다: {e}\n\n모델 이름과 OpenAI 키를 확인한 뒤 다시 실행해 주세요.")
+            # 오류 글에는 제공처가 돌려준 글이 섞일 수 있다 — 그림·숨은 링크 문법은 글자로 (common.defuse_md)
+            st.error(f"평가를 시작하지 못했습니다: {defuse_md(e)}\n\n모델 이름과 OpenAI 키를 확인한 뒤 다시 실행해 주세요.")
         bar.empty()
 
 # ---------------- 결과 ----------------

@@ -196,8 +196,13 @@ def headline_strip(snap: dict | None, models, settings: dict, data_dir: Path | N
     st.link_button("📺 전체 화면 보드 열기 (새 탭 · F11 로 전체 화면)", f"?view={BOARD_VIEW}")
 
 
+# <script> 안에 넣는 JSON 에서 HTML 이 특별하게 읽는 글자와 줄 구분 문자 — \uXXXX 표기로 바꾼다 (JS 는 같은 글자로 읽는다).
+# '</' 만 바꾸면 '<!--<script ' 가 든 뉴스 제목 하나로 스크립트 블록이 끝나지 않아 보드가 빈 틀만 보이고 멈춘다.
+_SCRIPT_SAFE = {ord(c): f"\\u{ord(c):04x}" for c in "<>&\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}"}
+
+
 def board_html(data: dict) -> str:
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    payload = json.dumps(data, ensure_ascii=False).translate(_SCRIPT_SAFE)  # 이 글자들은 JSON 에서 문자열 안에만 나온다
     return BOARD_TEMPLATE.replace("__DATA__", payload)
 
 
@@ -209,6 +214,9 @@ def board_html(data: dict) -> str:
 #   - '오늘의 한 줄'은 1줄 (시안은 2줄 — 2줄이면 뉴스 카드 요약이 들어갈 자리가 없다)
 #   - 뉴스 카드의 QR 은 오른쪽 칸 (시안은 출처 줄 오른쪽 — 그 줄이 QR 높이만큼 커져 제목·요약이 잘린다)
 #   - 글자 크기를 조금 줄임: 뉴스 제목 66→58, 요약 44→38, CLI 팁 이름 40→34·명령 38→28·설명 32→28·설치 22→20, 팁 QR 120→90
+# QR 라이브러리(qrcodejs 1.0.0)는 cdnjs 에서 받되 integrity(내용 해시)를 붙인다 — 이 창은 부모 화면(로그인 없는 앱)에 접근할 수
+# 있어서, 받은 파일이 한 글자라도 다르면 브라우저가 실행하지 않게 한다 (그때는 QR 자리에 'QR' 글자만 보이고 보드는 계속 돈다).
+# 버전을 올리면 해시도 같이 바꾼다 (https://cdnjs.com/libraries/qrcodejs 의 'Copy SRI').
 BOARD_TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
@@ -319,7 +327,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:
   </div>
   <footer class="next"><div style="min-width:0"><div class="label">다음 뉴스</div><ol id="next"></ol></div><div class="kw" id="kw"></div></footer>
 </div></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 (function(){
   var D = __DATA__;

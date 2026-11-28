@@ -16,6 +16,7 @@
   - '📋 그림 없이 보기'를 켜면 빌딩 그림을 감추고 안내만 (좁은 화면·접근성용).
 """
 
+import html
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -207,8 +208,10 @@ def _floor_guide(snap: dict, go_to_team: Callable[..., None], go_to_dept: Callab
                 for t in d["teamCards"]:
                     room = snap["rooms"][t["id"]]
                     c_name, c_go = st.columns([3, 1])
-                    c_name.markdown(f"**{t['name']}** · 👥 {t['headcount']}명 · {t['statusText']}  \n"
-                                    f"<small>📋 {' / '.join(t['tasks'])}</small>", unsafe_allow_html=True)
+                    # HTML 을 그대로 그리는 줄(<small>) — 팀 이름·업무 제목(team.yaml — 모델이 제안한 새 부서 초안일 수 있다)은
+                    # 태그가 살지 않게 글자로 바꿔 넣는다
+                    c_name.markdown(f"**{html.escape(t['name'])}** · 👥 {t['headcount']}명 · {html.escape(t['statusText'])}  \n"
+                                    f"<small>📋 {html.escape(' / '.join(t['tasks']))}</small>", unsafe_allow_html=True)
                     c_go.button("업무 보기", key=f"home_team_{t['id']}", on_click=go_to_team, args=(t["id"],),
                                 use_container_width=True, help=f"{d['name']} 업무 화면에서 {t['name']} 업무를 바로 고릅니다")
                     if expanded:

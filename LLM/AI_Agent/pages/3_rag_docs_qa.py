@@ -43,8 +43,12 @@ else:
     for file in uploaded or []:
         try:
             docs.append((file.name, documents.read_document(file.name, file.getvalue())))
-        except Exception as e:  # 읽지 못한 파일은 건너뛰고 이유를 알린다
-            st.warning(str(e) if isinstance(e, documents.UnsupportedDocument) else f"'{file.name}' 을 읽지 못했습니다: {e}")
+        except Exception as e:  # 읽지 못한 파일은 건너뛰고 이유를 알린다 (파일 이름·오류 글도 올린 쪽이 정한 글 → defuse_md)
+            st.warning(
+                common.defuse_md(
+                    str(e) if isinstance(e, documents.UnsupportedDocument) else f"'{file.name}' 을 읽지 못했습니다: {e}"
+                )
+            )
 
 st.caption(
     "올린 문서는 이 PC 에서만 읽고 따로 저장하지 않습니다. 다만 **질문과, 찾은 조각 "
@@ -77,7 +81,9 @@ if question:
             with st.spinner("답을 만드는 중…"):
                 result["answer"] = answer.ask(question, index, answer.build_chain(common.make_llm(model)))["answer"]
         except Exception as e:
-            result["error"] = f"모델 호출에 실패했습니다: {e}\n\n모델 이름과 OpenAI 키를 확인한 뒤 다시 질문해 주세요."
+            result["error"] = (
+                f"모델 호출에 실패했습니다: {common.defuse_md(e)}\n\n모델 이름과 OpenAI 키를 확인한 뒤 다시 질문해 주세요."
+            )
     st.session_state["rag_result"] = result
 
 # ---------------- 결과 ----------------
@@ -88,7 +94,8 @@ if result:
     if result["error"]:
         st.error(result["error"])
     if result["answer"]:
-        st.chat_message("assistant").write(result["answer"])
+        # 모델 답은 문서 조각을 읽고 나온 글이다 — 그림·숨은 링크 문법은 글자로 바꿔 그린다 (출처 검사는 원래 답으로 한다)
+        st.chat_message("assistant").write(common.defuse_md(result["answer"]))
         check = answer.check_citations(result["answer"], result["hits"], result["question"])
         if result["hits"] and not check["ok"]:
             st.warning("출처 검사에서 확인이 필요한 점이 있습니다 — 아래 조각과 직접 비교해 주세요.\n\n- " + "\n- ".join(check["problems"]))
@@ -108,5 +115,6 @@ if result:
             use_container_width=True,
         )
         for n, hit in enumerate(result["hits"], 1):
-            with st.expander(f"[{n}] {hit['source']} · {hit['title'] or '제목 없음'}"):
+            # 제목 줄도 Markdown 으로 그려진다 — 파일 이름·문서 제목에 든 그림 문법이 살아나지 않게
+            with st.expander(common.defuse_md(f"[{n}] {hit['source']} · {hit['title'] or '제목 없음'}")):
                 st.text(hit["text"])

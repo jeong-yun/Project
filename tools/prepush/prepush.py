@@ -1,7 +1,7 @@
 """올리기 전 검사 — git pre-push 훅(.githooks/pre-push)이 부른다. Docker 없이, 사양이 낮은 PC 에서도 1~2분 안을 목표로 한다.
 
 검사 (push 할 커밋들 = 원격에 있던 것..보내는 것)
-  1. 비밀 검사 — gitleaks (CI 와 같은 8.30.1, 같은 .gitleaks.toml, 같은 범위, 값은 --redact 로 가림)
+  1. 비밀 검사 — gitleaks (CI 와 같은 8.30.1, 같은 .gitleaks.toml, 같은 범위·병합 옵션, 값은 --redact 로 가림)
   2. 바뀐 부분 테스트 — select_tests.py 의 규칙으로 고른 테스트 + 전체 테스트 '모으기'(import 검사)
      실제 모델·웹을 부르지 않게 검사 중에는 API 키 환경 변수를 비운다 (테스트는 tests/conftest.py 의 가짜 모델을 쓴다).
   3. 핵심 패키지 버전 경고 (막지 않음)
@@ -132,6 +132,10 @@ class Result:
 
 # ─────────────────────────── 1. gitleaks ───────────────────────────
 
+# gitleaks 출력에 이 글이 있으면 '검사하지 못함' — git log 가 실패했거나('[git] fatal:'), git 이 경고·오류 줄을 내어 gitleaks 가
+# 읽기를 멈춘 것('stderr is not empty'). 둘 다 gitleaks 는 0('no leaks found')으로 끝난다. CI(secret-scan.yml)도 같은 글을 본다.
+NOT_SCANNED = ("[git] fatal:", "stderr is not empty")
+
 def run_gitleaks(root: Path, revs_list: list[list[str]], tip: str, res: Result) -> None:
     say(f"[1/3] 비밀 검사 (gitleaks {gitleaks_tool.VERSION})")
     exe = gitleaks_tool.exe_path()
@@ -151,7 +155,10 @@ def run_gitleaks(root: Path, revs_list: list[list[str]], tip: str, res: Result) 
             cmd_cfg = ["--config", str(config)]
         found = False
         for revs in revs_list:
-            cmd = [str(exe), "git", str(root), *cmd_cfg, "--redact", "--no-banner", "--no-color", "--verbose", "--log-opts", " ".join(revs)]
+            # git log -p 는 병합 커밋의 변경을 기본으로 보여 주지 않아, 병합하면서 넣은 줄(충돌 해결 등)이 검사에서 빠진다.
+            # → 병합 커밋도 첫 부모와 견준 변경을 보여 주게 한다. CI(secret-scan.yml)와 같은 옵션 (tests/test_prepush.py 가 둘을 맞춰 본다)
+            log_opts = " ".join(["--diff-merges=first-parent", *revs])
+            cmd = [str(exe), "git", str(root), *cmd_cfg, "--redact", "--no-banner", "--no-color", "--verbose", "--log-opts", log_opts]
             code, out = run_streamed(cmd, cwd=root)
             if code != 0:
                 found = True
@@ -164,6 +171,12 @@ def run_gitleaks(root: Path, revs_list: list[list[str]], tip: str, res: Result) 
                     )
                 else:
                     res.failures.append("비밀 검사: gitleaks 실행 오류 (위 출력 참고)")
+            elif any(mark in out for mark in NOT_SCANNED):
+                # gitleaks 8.30.1 은 git log 가 실패하거나(git 이 옵션을 모름 등) 경고만 내도 커밋을 끝까지 읽지 않고 0 으로 끝난다 — 통과로 보지 않는다
+                found = True
+                res.failures.append("비밀 검사: git 이 오류·경고를 내어 커밋을 끝까지 검사하지 못함 (위 ERR 줄 참고). "
+                                    "ERR 줄이 옵션(--diff-merges)을 모른다는 내용이면 Git 을 새 버전으로 설치하고, "
+                                    "경고(warning)면 그 경고의 원인(예: .gitattributes 의 잘못된 줄)을 고친 뒤 다시 push 하세요")
         if not found:
             say("    ✅ 통과")
 

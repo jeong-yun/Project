@@ -8,6 +8,7 @@
   만들기·나중에는 자율 실행과 같은 해시 체인 감사 로그에 남는다 (dept_created / dept_deferred).
 """
 
+import html
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,7 +135,8 @@ def _proposal_card(p: dict) -> None:
         st.markdown("**하는 일**: " + " · ".join(p.get("accepts") or [p["scope_summary"]]))
         st.markdown("**팀 구성**: " + " → ".join(f"{m['name']}" + (f"({m['specialty']})" if m.get("specialty") else "")
                                              for m in p["members"]))
-        st.markdown("**필요한 도구**: " + (" · ".join(p.get("tools_needed") or []) or "없음")
+        # 이 줄만 HTML 을 그대로 그린다(<small>) — 모델이 제안한 도구 이름은 태그가 살지 않게 글자로 바꿔 넣는다
+        st.markdown("**필요한 도구**: " + (html.escape(" · ".join(p.get("tools_needed") or [])) or "없음")
                     + "  \n<small>⚠️ 웹 검색처럼 밖으로 나가는 도구는 기본으로 꺼 둡니다 — 저장 뒤 team.yaml 의 tools 에서 직접 켭니다.</small>",
                     unsafe_allow_html=True)
 
@@ -172,7 +174,8 @@ def _build(ctx: Ctx, depts) -> None:
     if s1.button("✅ 확인하고 저장", key="info_save", type="primary", use_container_width=True):
         try:
             dept, team = dept_builder.validate(dept_text, team_text, team_ids={t.id for t in ctx.teams},
-                                               dept_ids={d.id for d in depts}, ranks=ctx.ranks, models=ctx.models)
+                                               dept_ids={d.id for d in depts}, ranks=ctx.ranks, models=ctx.models,
+                                               legacy_ids={t.legacy.team for t in ctx.teams if t.legacy})
             path = dept_builder.save(dept, team_text)
         except DeptBuildError as e:
             st.error(f"저장하지 않았습니다 — {e}")
@@ -221,8 +224,9 @@ def _later_list(ctx: Ctx, depts) -> None:
         for item in items:
             p = item["proposal"]
             c1, c2, c3 = st.columns([5, 1, 1])
-            c1.markdown(f"**{p['emoji']} {p['dept_name']}** · {p['team_name']} — {item['question'][:60]}  \n"
-                        f"<small>{item['created_at']}</small>", unsafe_allow_html=True)
+            # HTML 을 그대로 그리는 줄(<small>) — 모델이 제안한 이름·붙여 넣은 질문은 태그가 살지 않게 글자로 바꿔 넣는다
+            head = html.escape(f"**{p['emoji']} {p['dept_name']}** · {p['team_name']} — {item['question'][:60]}")
+            c1.markdown(f"{head}  \n<small>{html.escape(str(item['created_at']))}</small>", unsafe_allow_html=True)
             if c2.button("만들기", key=f"later_make_{item['id']}", use_container_width=True):
                 _start_build(item["question"], p, item["id"])
                 st.rerun()

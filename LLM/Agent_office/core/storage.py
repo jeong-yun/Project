@@ -238,7 +238,12 @@ class Storage:
         return [self._run_row(r) for r in rows]
 
     def delete_run(self, run_id: str) -> None:
-        """실행 기록 삭제 (사람 피드백이 없는 불필요한 결과 정리용)."""
+        """실행 기록 삭제 (사람 피드백이 없는 불필요한 결과 정리용).
+
+        결정이 저장되지 않은 업무에 교훈이 남아 있으면(결정 반영 중 멈춘 경우) 함께 지운다 — 남겨 두면 견줄 글(질문·답변)이 없어져,
+        검사를 받지 못한 문장이 공개 knowledge/ 로 나간다 (core/feedback_sync.py). 결정이 저장된 업무의 교훈은 건드리지 않는다."""
+        self._execute("DELETE FROM lessons WHERE run_id=? AND EXISTS (SELECT 1 FROM runs WHERE id=? AND decision IS NULL)",
+                      (run_id, run_id))
         self._execute("DELETE FROM runs WHERE id=?", (run_id,))
         self._execute("DELETE FROM run_monitor WHERE run_id=?", (run_id,))
         self._execute("DELETE FROM run_followups WHERE run_id=?", (run_id,))

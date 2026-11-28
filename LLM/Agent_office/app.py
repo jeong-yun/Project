@@ -60,6 +60,7 @@ from core import (
 )
 from core.agent import OrgAgent
 from core.feedback import lesson_budget, team_lessons
+from core.feedback_sync import withheld_note
 from core.avatars import HEAD_FOLDER, AvatarError, has_custom_avatar, office_faces, reset_avatar, save_avatar
 from core import scope as team_scope
 from core.brief import DesiredState
@@ -1697,6 +1698,10 @@ def render_final_and_decision(run: dict, run_key: tuple) -> None:
     for lesson in run["lessons"]:
         icon = "👍" if lesson.kind == "praise" else "🔧"
         st.markdown(f"- **{name_of(lesson.agent_id)}** {icon} {lesson.lesson}")
+    # 이번 업무의 교훈 가운데 공개 knowledge/ 로 내보내지 않은 것 (core/feedback_sync.py — 전체 목록은 knowledge/교훈.md 머리에)
+    held = [w for w in (storage.last_feedback_sync or {}).get("held", []) if w["run_id"] == run["run_id"]]
+    if held_note := withheld_note(held):
+        st.caption(held_note)
     if run.get("merged"):  # 새 교훈과 겹친 옛 교훈 — 자동으로 합쳐 강조했다 (되돌리기 가능)
         prompt_ui.render_merged(team, run["merged"], key=run["run_id"])
     if run.get("cleanup"):  # 새 교훈과 충돌하는 옛 교훈 — 사용자가 고르기 전에는 아무것도 바꾸지 않는다

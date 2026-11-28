@@ -1,5 +1,7 @@
 """여행 경로 지도(core/route.py) · 채택 결과 저장(core/exporter.py) 테스트 — 네트워크·API 없이."""
 
+import json
+
 import pytest
 
 from core import route as route_mod
@@ -7,7 +9,7 @@ from core.brief import DesiredState
 from core.config import load_team
 from core.exporter import export_adopted, list_results, slugify
 from core.live import new_run
-from core.route import Itinerary, Stop, build_route, distance_km, geocode_stops, map_html
+from core.route import Itinerary, RouteResult, Stop, build_route, distance_km, geocode_stops, map_html
 from core.schemas import HumanDecision
 from tests.fakes import Script
 
@@ -73,6 +75,44 @@ def test_map_html_has_icons_animated_path_play_and_legend(fake_geo):
     assert "fitBounds" in html
     day2 = map_html(result, day=2)
     assert "🎢" in day2 and "🏛" not in day2.split("범례")[0]  # 2일차만
+
+
+def test_map_html_shows_stop_text_as_text_not_markup():
+    """방문지 이름·시간대·메모는 모델이 계획서(웹 검색 결과가 섞인 글)에서 뽑는다 — 지도 문서에서 태그·스크립트로 읽히면 안 된다.
+
+    지도는 부모 화면에 접근할 수 있는 창에 그려지고 (frame_ui.html_frame), folium 은 툴팁·말풍선 글을 JS 템플릿 글(`…`)에 그대로 넣는다.
+    """
+    odd = Stop(day=1, order=1, time="오전<img src=x>", name="R&D 센터<b>x</b>", search_name="A", category="food", lat=34.70, lon=135.50,
+               note="메모<img src=x> `백틱` ${1+1} 역슬래시\\` 끝</script>")
+    result = RouteResult(itinerary=Itinerary(destination="X", stops=[odd, stop(1, 2, "B", "walk", 34.71, 135.51, "오후")]),
+                         verified={"1-1": True, "1-2": True})
+    html = map_html(result)
+    assert "<b>x</b>" not in html and "<img src=x>" not in html and "끝</script>" not in html  # 태그로 살아 있지 않다
+    assert "`백틱`" not in html and "${1+1}" not in html and "역슬래시\\" not in html  # 템플릿 글을 끊거나 계산식이 되지 않는다
+    # 세 곳(마커 툴팁 · 말풍선 · ▶ 재생 말풍선) 모두 글자로 — 브라우저가 HTML 로 읽어 원래 글자(R&D, <b>)를 보여 준다
+    name = "R&amp;D 센터&lt;b&gt;x&lt;/b&gt;"
+    assert html.count(name) == 2 and html.count("오전&lt;img src=x&gt;") == 2 and "메모&lt;img src=x&gt;" in html
+    replay = json.JSONDecoder().raw_decode(html.split("L.geoJson(", 1)[1])[0]
+    assert [f["properties"].get("popup") for f in replay["features"]][1] == f"1일차 1. {name}"
+    assert "&amp;amp;" not in html and "&amp;lt;" not in html  # 두 번 바꾸지 않는다 (화면에 '&amp;' 글자가 보이지 않게)
+
+
+@pytest.mark.parametrize("text", ["{{ 7*7 }}", "맛집 {% 추천 %}", "C{# 언어", "{{", "가격 {{ 미정 }} 원"])
+def test_map_html_does_not_run_template_syntax_in_stop_text(text):
+    """folium 은 지도 문서를 만들 때 툴팁·말풍선 글을 Jinja2 템플릿으로 한 번 더 읽는다 — 방문지 글의 {{ … }} 가 서버에서 계산되거나
+    ({{ 7*7 }} → 49), {% … %} 때문에 지도가 오류로 멈추면 안 된다. 중괄호도 글자로만 들어가야 한다."""
+    import html as html_lib
+
+    odd = Stop(day=1, order=1, time=text, name=text, search_name="A", category="food", lat=34.70, lon=135.50, note=text)
+    result = RouteResult(itinerary=Itinerary(destination="X", stops=[odd, stop(1, 2, "B", "walk", 34.71, 135.51, "오후")]),
+                         verified={"1-1": True, "1-2": True})
+    page = map_html(result)  # 오류 없이 그려진다
+    shown = html_lib.escape(text).replace("{", "&#123;").replace("}", "&#125;")
+    assert f"1일차 1. {shown}</b>" in page  # 말풍선 — 계산되지 않고 그 글자 그대로
+    assert f"· {shown} · {shown} (" in page  # 마커 툴팁 (시간대 · 이름)
+    replay = json.JSONDecoder().raw_decode(page.split("L.geoJson(", 1)[1])[0]  # ▶ 재생 말풍선
+    assert [f["properties"].get("popup") for f in replay["features"]][1] == f"1일차 1. {shown}"
+    assert "1일차 1. 49" not in page and html_lib.unescape(shown) == text  # 브라우저는 원래 글자로 보여 준다
 
 
 # ─── 채택 결과 저장 ────────────────────────────────────────────────────

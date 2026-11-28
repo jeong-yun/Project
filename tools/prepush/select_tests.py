@@ -17,7 +17,8 @@
 Agent Office 밖
   - 바뀐 파일에서 위로 올라가며 처음 만나는 tests/ 폴더가 있는 폴더(저장소 루트 제외)의 테스트를 통째로 돌린다.
     예: GAME/Soccer/x.py → GAME/Soccer/tests, LLM/train_set_making_by_rule(talos, et)/3_0b_mask.py → 그 폴더의 tests
-  - .githooks/ 는 이 검사기(tools/prepush)의 테스트로 본다.
+  - .githooks/ 와 CI 비밀 검사 파일(.github/workflows/secret-scan.yml)은 이 검사기(tools/prepush)의 테스트로 본다
+    (내 PC 검사와 CI 가 같은 gitleaks 옵션을 쓰는지 test_prepush.py 가 맞춰 본다).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from pathlib import PurePosixPath
 
 AO_DIR = "LLM/Agent_office"
 PREPUSH_DIR = "tools/prepush"
+SECRET_SCAN_WORKFLOW = ".github/workflows/secret-scan.yml"
 DEFAULT_MAX_FILES = 8
 
 # 넓게 영향을 주는 Agent Office 파일 → 대표 묶음
@@ -193,7 +195,7 @@ def other_project_of(path: str, has_tests_dir) -> str | None:
     """Agent Office 밖 파일 → 테스트를 돌릴 폴더 (저장소 기준). 위로 올라가며 처음 만나는 tests/ 가 있는 폴더. 없으면 None.
     has_tests_dir(폴더) → 그 폴더 아래에 tests/ 폴더가 있는지."""
     path = path.replace("\\", "/")
-    if path.startswith(".githooks/"):
+    if path.startswith(".githooks/") or path == SECRET_SCAN_WORKFLOW:
         return PREPUSH_DIR
     d = posixpath.dirname(path)
     while d and d != ".":

@@ -1,14 +1,17 @@
 """push 범위 계산·출력 해석 (prepush.py) — 범위는 임시 git 저장소로 실제 git 에 물어서 확인한다."""
 
+import hashlib
 import subprocess
 from pathlib import Path
 
 import pytest
 
+import gitleaks_tool
 import prepush
 import pytest_select
 
 ZERO = prepush.ZERO
+REPO_ROOT = prepush.HERE.parents[1]
 
 
 def run(cwd, *args):
@@ -160,3 +163,143 @@ def test_pytest_plan_collect_modes():
         ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"], ["tests/test_a.py", "tests/test_b.py::t"])
     assert prepush.pytest_plan(chosen, "all", full=False) == ([], ["tests/test_a.py", "tests/test_b.py::t"])
     assert prepush.pytest_plan(chosen, "near", full=True) == ([], None)
+
+
+# ─────────────────────────── 비밀 검사 명령 (run_gitleaks) ───────────────────────────
+# git log -p 는 병합 커밋의 변경을 기본으로 보여 주지 않는다. 병합하면서 직접 넣은 줄(충돌 해결 등)도 검사되게
+# 내 PC 검사(prepush.py)와 CI(secret-scan.yml)가 같은 병합 옵션을 쓴다 — 한쪽만 바꾸면 아래 테스트가 잡는다.
+
+MERGE_OPT = "--diff-merges=first-parent"
+GIT_FAILED = "[git] fatal:"   # gitleaks 가 git log 의 오류를 옮겨 적는 줄
+
+
+def fake_gitleaks(monkeypatch, code=0, out=""):
+    """gitleaks 를 부르지 않고, run_gitleaks 가 만든 명령만 모은다."""
+    cmds = []
+
+    def fake_run(cmd, cwd, env=None, indent=""):
+        cmds.append(cmd)
+        return code, out
+
+    monkeypatch.setattr(gitleaks_tool, "installed_version", lambda exe=None: gitleaks_tool.VERSION)
+    monkeypatch.setattr(prepush, "run_streamed", fake_run)
+    monkeypatch.setattr(prepush, "say", lambda msg="": None)
+    return cmds
+
+
+def test_gitleaks_is_told_to_show_merge_commits(tmp_path, monkeypatch):
+    """범위가 여러 개여도(브랜치 여러 개 push), 새 브랜치 모양이어도 범위마다 병합 옵션이 붙는다."""
+    cmds = fake_gitleaks(monkeypatch)
+    res = prepush.Result()
+    prepush.run_gitleaks(tmp_path, [["aaa..bbb", "--not", "--remotes=origin"], ["ccc", "--not", "--remotes"]], "bbb", res)
+    assert [c[c.index("--log-opts") + 1] for c in cmds] == [f"{MERGE_OPT} aaa..bbb --not --remotes=origin",
+                                                          f"{MERGE_OPT} ccc --not --remotes"]
+    assert not res.failures
+
+
+def test_ci_secret_scan_matches_this_check():
+    """CI 의 gitleaks 명령도 같은 병합 옵션을 쓰고, git log 실패를 통과로 보지 않는다."""
+    text = (REPO_ROOT / ".github" / "workflows" / "secret-scan.yml").read_text(encoding="utf-8")
+    scans = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("gitleaks git ")]
+    assert scans, "secret-scan.yml 에서 'gitleaks git' 명령을 찾지 못함"
+    for ln in scans:
+        assert f'--log-opts="{MERGE_OPT} ' in ln, ln
+    for mark in prepush.NOT_SCANNED:  # 내 PC 검사가 '검사하지 못함'으로 보는 표시를 CI 도 모두 본다
+        assert mark in text.replace("\\[", "[").replace("\\]", "]"), mark
+
+
+@pytest.mark.parametrize("lines", [
+    [f"10:19PM ERR {GIT_FAILED} invalid value for '--diff-merges'", "10:19PM INF 0 commits scanned."],
+    # git 이 경고만 내도(예: .gitattributes 의 '!' 줄) gitleaks 는 읽기를 멈추고 0 으로 끝난다 — git log 자체는 성공이라 'fatal' 이 없다
+    ["10:19PM ERR [git] warning: Negative patterns are ignored in git attributes", '10:19PM ERR error="stderr is not empty"',
+     "10:19PM INF 1 commits scanned."],
+])
+def test_git_error_reported_by_gitleaks_is_not_a_pass(tmp_path, monkeypatch, lines):
+    """gitleaks 8.30.1 은 git log 가 실패하거나 경고를 내면 커밋을 끝까지 읽지 않고도 0('no leaks found')으로 끝난다."""
+    out = "\n".join([*lines, "10:19PM INF no leaks found"])
+    fake_gitleaks(monkeypatch, code=0, out=out)
+    res = prepush.Result()
+    prepush.run_gitleaks(tmp_path, [["aaa..bbb"]], "bbb", res)
+    assert len(res.failures) == 1 and not res.secret_found
+
+
+def fake_token() -> str:
+    """gitleaks 기본 규칙(GitHub 토큰)에 걸리는 모양의 가짜 값. 파일에 그대로 적으면 이 저장소의 비밀 검사에 걸리므로 실행 중에 만든다."""
+    return "gh" + "p_" + hashlib.sha256(b"prepush merge test").hexdigest()[:36]
+
+
+@pytest.fixture(scope="module")
+def merge_repo(tmp_path_factory):
+    """진짜 gitleaks 로 볼 임시 저장소 (원격 없음). 돌려주는 값: (저장소, 이름 → 커밋).
+    base 에서 갈라진 가지 셋 —
+      ctl    : 보통 커밋이 가짜 값을 넣음 (대조군)
+      merged : 곁가지를 병합하면서, 병합 커밋에만 가짜 값을 넣음
+      undone : 곁가지에서 넣었다가 지운 뒤 병합 (병합 결과에는 값이 없음)"""
+    if gitleaks_tool.installed_version() != gitleaks_tool.VERSION:
+        pytest.skip(f"gitleaks {gitleaks_tool.VERSION} 이 없음 — tools/setup_prepush.bat 를 실행하면 이 테스트도 돈다")
+    repo = tmp_path_factory.mktemp("merge")
+    run(repo, "init", "-b", "main")
+    for k, v in (("user.name", "t"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
+        run(repo, "config", k, v)
+    line = f'token = "{fake_token()}"'
+    # 이 저장소의 진짜 설정으로 검사한다 (run_gitleaks 는 보내는 커밋에 든 .gitleaks.toml 을 쓴다)
+    commit(repo, ".gitleaks.toml", (REPO_ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
+    sha = {"base": commit(repo, "f.txt", "a")}
+
+    def branch(name):
+        run(repo, "checkout", "-q", "-b", name, sha["base"])
+
+    branch("ctl")
+    sha["ctl"] = commit(repo, "f.txt", f"a\n{line}")
+
+    branch("side")
+    commit(repo, "g.txt", "b")
+    branch("merged")
+    commit(repo, "h.txt", "c")
+    run(repo, "merge", "--no-ff", "--no-commit", "side")
+    (repo / "f.txt").write_text(f"a\n{line}", encoding="utf-8")   # 어느 부모에도 없는 줄
+    run(repo, "add", "f.txt")
+    run(repo, "commit", "-q", "-m", "merge side")
+    sha["merged"] = run(repo, "rev-parse", "HEAD")
+
+    branch("side2")
+    commit(repo, "s.txt", line)
+    commit(repo, "s.txt", "clean")
+    branch("undone")
+    commit(repo, "k.txt", "k")
+    run(repo, "merge", "--no-ff", "-q", "-m", "merge side2", "side2")
+    sha["undone"] = run(repo, "rev-parse", "HEAD")
+    return repo, sha
+
+
+def real_scan(monkeypatch, repo, revs, tip) -> prepush.Result:
+    monkeypatch.setattr(prepush, "say", lambda msg="": None)
+    res = prepush.Result()
+    prepush.run_gitleaks(repo, [revs], tip, res)
+    return res
+
+
+def test_real_gitleaks_finds_value_added_by_ordinary_commit(merge_repo, monkeypatch):
+    """대조군 — 가짜 값이 이 저장소 설정에서 실제로 걸리는 모양인지."""
+    repo, sha = merge_repo
+    assert real_scan(monkeypatch, repo, [f"{sha['base']}..{sha['ctl']}"], sha["ctl"]).secret_found
+
+
+def test_real_gitleaks_finds_value_only_the_merge_commit_adds(merge_repo, monkeypatch):
+    repo, sha = merge_repo
+    assert real_scan(monkeypatch, repo, [f"{sha['base']}..{sha['merged']}"], sha["merged"]).secret_found
+    # 새 브랜치 push 모양: 범위 대신 '<커밋> --not --remotes…'
+    assert real_scan(monkeypatch, repo, [sha["merged"], "--not", "--remotes=origin"], sha["merged"]).secret_found
+
+
+def test_real_gitleaks_still_reads_side_branch_commits(merge_repo, monkeypatch):
+    """곁가지에서 넣었다가 지운 값도 올라가는 커밋에는 남는다. 병합 옵션을 '첫 부모 줄기만 따라가기'(--first-parent)로 바꾸면 놓친다."""
+    repo, sha = merge_repo
+    assert real_scan(monkeypatch, repo, [f"{sha['base']}..{sha['undone']}"], sha["undone"]).secret_found
+
+
+def test_real_gitleaks_git_error_is_not_a_pass(merge_repo, monkeypatch):
+    """없는 커밋으로 범위를 주면 git log 가 실패한다 — 진짜 gitleaks 가 그때 내는 출력으로 확인한다."""
+    repo, sha = merge_repo
+    res = real_scan(monkeypatch, repo, [f"{'1234567890' * 4}..{sha['merged']}"], sha["merged"])
+    assert res.failures and not res.secret_found

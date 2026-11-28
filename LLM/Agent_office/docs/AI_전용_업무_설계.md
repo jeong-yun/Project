@@ -207,7 +207,7 @@ runner가 `{"action": "create_branch_with_patch", "summary": ..., "payload": Pro
 | `config/controls/isms_p.yaml` | ISMS-P 인증기준 **101개** (1 관리체계 16 · 2 보호대책 64 · 3 개인정보 처리 단계 21), 분야 21개. 출처: 「정보보호 및 개인정보보호 관리체계 인증 등에 관한 고시」 [별표 7] (2024-07-24 시행) PDF를 law.go.kr에서 받아 코드로 셌다. 고시는 저작권법 제7조의 보호 대상이 아니지만 번호·이름만 둔다 |
 | `config/controls/iso27001_2022.yaml` | ISO/IEC 27001:2022 부속서 A **93개** (조직 37 · 사람 8 · 물리 14 · 기술 34). 번호는 NIST CSF 2.0 Reference Tool의 ISO 27001:2022 참조에서 코드로 모았고(빠짐·남음 없음), 이름은 공개 요약 목록에서 가져왔다(2차 자료). ISO 원문은 저작권이 있어 **번호·짧은 이름만** 둔다 |
 | `config/controls/nist_csf_2.yaml` | NIST CSF 2.0 하위 범주 **106개** (기능 6 · 범주 22). NIST CPRT Reference Tool(Excel)에서 코드로 셌다. 이 파일에는 CSF 1.1에서 빠진(Withdrawn) 번호 79개도 들어 있어 `withdrawn`에 따로 두었다 — 검증기가 "PR.AC-01 → 2.0에서는 PR.AA-01, PR.AA-05"처럼 알려 준다 |
-| `core/governance.py` | 통제 목록 읽기, 답변의 통제 번호 찾기(JSON `control_id` · 표 첫 칸 · 본문의 분명한 번호 모양), 인용 문구 대조(공백·줄바꿈·둥근 따옴표 정규화, `…`로 떨어진 두 곳), 증적 폴더 읽기(데이터 표시선), 설정 drift(줄 단위 diff), 실행 측정값 |
+| `core/governance.py` | 통제 목록 읽기, 답변의 통제 번호 찾기(JSON `control_id` · 표 첫 칸 · 본문의 분명한 번호 모양), 인용 문구 대조(공백·줄바꿈·둥근 따옴표 정규화, `…`로 떨어진 두 곳), 증적 폴더 읽기(데이터 표시선 · 숨김 폴더와 링크 제외), 설정 drift(줄 단위 diff), 실행 측정값 |
 | `core/harness/validators.py` | **`control_ids`**: 목록에 없는 번호면 실패. ISO 2013판 모양(세 단계)·CSF 1.1 번호는 옮겨 간 곳까지 알려 주고, ISMS-P는 번호-이름 짝도 본다. **`evidence_quotes`**: JSON `evidence`가 입력 증적에 글자 그대로 없거나, '확인 불가'가 아닌 판정에 인용이 없으면 실패. 둘 다 한국어 피드백으로 다시 쓰게 한다 |
 | `core/tools/governance_evidence.py` | 증적 묶음 · 코드 diff · 고른 프레임워크의 통제 번호 목록을 모든 팀원에게 근거 자료로 주고, 하네스에 `control_framework`·`evidence_text`를 넘긴다. 외부 호출 없음 |
 | `teams/security_governance/` | 팀 공개. 업무 2개: **통제 항목 점검**, **설정 drift 점검**. `web_search` 없음. 가상 회사 '샘플상사' 증적(`samples/sample_corp`, 문서 전용 IP 대역·example.com만, 일부러 넣은 미비점 6개) |

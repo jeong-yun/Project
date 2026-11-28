@@ -134,7 +134,7 @@ autonomy:
   jobs: []
   # 예시 (level: observe = 보고서만 / propose = 바꿀 내용을 제안으로 저장, 적용은 사람이):
   # 🛡️ 보안 거버넌스 팀이 주 1회(168시간) 가상 회사 샘플 증적을 점검한다. 실제로 쓸 때는 evidence_dir 을
-  # 내 증적 폴더(비밀 값을 지운 설정·정책 사본)로 바꾼다. 호출 없이 계획만 보려면: python scripts/run_autonomous.py --dry-run
+  # 내 증적 폴더(비밀 값을 지운 설정·정책 사본)로 바꾼다 (숨김 폴더(.git 등)와 링크는 읽지 않는다). 호출 없이 계획만 보려면: python scripts/run_autonomous.py --dry-run
   #  - id: weekly_control_check
   #    team: security_governance
   #    task: control_check

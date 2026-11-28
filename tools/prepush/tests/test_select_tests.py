@@ -127,6 +127,9 @@ def test_other_project_nearest_tests_folder():
     assert st.other_project_of("Titanic/a.ipynb", has_tests) is None
     assert st.other_project_of("README.md", has_tests) is None  # 저장소 루트는 보지 않음
     assert st.other_project_of(".githooks/pre-push", has_tests) == "tools/prepush"
+    # CI 비밀 검사 파일만 고쳐도 내 PC 검사와 옵션이 같은지 보는 테스트(test_prepush.py)가 돌게
+    assert st.other_project_of(".github/workflows/secret-scan.yml", has_tests) == "tools/prepush"
+    assert st.other_project_of(".github/workflows/agent-office-tests.yml", has_tests) is None
 
 
 def test_plan_other_groups_by_project():

@@ -13,6 +13,7 @@
 화면을 가볍게: 부서장 칸과 팀 요약 한 줄씩은 늘 그리고, 팀원 표는 고른 팀 하나만 그린다 (PC 가 자주 CPU 100%).
 """
 
+import html
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -181,8 +182,11 @@ def render_team_summaries(ctx: Ctx, dept: building.Department) -> None:
         lock = " 🔒" if team.private else ""
         picked = f" · 팀원 {len(choices)}명 직접 선택" if choices else ""
         star = "⭐ " if plans[org.id].recommended and not plans[org.id].chosen_on_chain else ""
-        st.markdown(f"- **{team.name}**{lock} — 팀장 {star}{_short(ctx, lead)} · ⚖️ 비평 **{_short(ctx, critic)}** "
-                    f"<small>({plan.source_label})</small>{picked}", unsafe_allow_html=True)
+        # HTML 을 그대로 그리는 줄(<small>) — 팀 이름(team.yaml)과 모델 표시 이름(각 사 모델 목록에서 받은 글)은
+        # 태그가 살지 않게 글자로 바꿔 넣는다
+        st.markdown(f"- **{html.escape(team.name)}**{lock} — 팀장 {star}{html.escape(_short(ctx, lead))} · ⚖️ 비평 "
+                    f"**{html.escape(_short(ctx, critic))}** <small>({html.escape(plan.source_label)})</small>{picked}",
+                    unsafe_allow_html=True)
         est, before = team_estimate(ctx, team, org, plans, critic, states)
         estimates.append(est)
         change = "" if abs(before.usd - est.usd) < 0.0005 and before.subscription_calls == est.subscription_calls else (

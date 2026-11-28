@@ -11,6 +11,7 @@
                   - 범례(기호·일차 색)
 """
 
+import html
 import json
 import math
 import re
@@ -206,6 +207,18 @@ def _stop_time(trip_start: str | None, stop: Stop) -> datetime:
     return base + timedelta(days=stop.day - 1, hours=hour, minutes=stop.order)  # 같은 시간대는 순서대로 1분씩
 
 
+def _esc(text: str) -> str:
+    """모델이 계획서에서 뽑은 글(장소 이름·시간대·메모)을 지도 문서에 '글자'로만 넣는다 — 지도 창은 부모 화면에 접근할 수 있다.
+
+    folium 은 툴팁·말풍선 글을 JS 템플릿 글(`…`) 안에 그대로 넣고 Leaflet 이 HTML 로 그린다. 그래서 태그뿐 아니라
+    역슬래시·백틱·$ (템플릿 글을 끊거나 ${…} 계산식이 된다)도 HTML 문자 참조로 바꾼다. 화면에는 원래 글자로 보인다.
+    중괄호도 바꾼다 — folium 은 문서를 만들 때 이 글을 Jinja2 템플릿으로 한 번 더 읽어서, {{ … }} 가 서버(이 앱의 파이썬)에서
+    계산되고 {% … %} 는 지도를 오류로 멈춘다. 계산된 결과는 위의 글자 바꾸기를 거치지 않고 문서에 들어간다.
+    """
+    text = html.escape(text).replace("\\", "&#92;").replace("`", "&#96;").replace("$", "&#36;")
+    return text.replace("{", "&#123;").replace("}", "&#125;")
+
+
 def _marker_html(stop: Stop, day_color: str) -> str:
     emoji, _, color = CATEGORIES[stop.category]
     return (
@@ -255,12 +268,13 @@ def build_map(route: RouteResult, day: int | None = None, trip_start: str | None
         for s in day_stops:
             emoji, label, _ = CATEGORIES[s.category]
             verified = route.verified.get(f"{s.day}-{s.order}", False)
+            name, when, note = _esc(s.name), _esc(s.time), _esc(s.note)
             folium.Marker(
                 [s.lat, s.lon],
                 icon=folium.DivIcon(html=_marker_html(s, color), icon_size=(38, 38), icon_anchor=(19, 19)),
-                tooltip=f"{s.day}일차 {s.order}번 · {s.time} · {s.name} ({emoji} {label})",
+                tooltip=f"{s.day}일차 {s.order}번 · {when} · {name} ({emoji} {label})",
                 popup=folium.Popup(
-                    f"<b>{s.day}일차 {s.order}. {s.name}</b><br>{emoji} {label} · {s.time}<br>{s.note}"
+                    f"<b>{s.day}일차 {s.order}. {name}</b><br>{emoji} {label} · {when}<br>{note}"
                     + ("" if verified else "<br><i style='color:#999'>위치는 추정값</i>"),
                     max_width=260,
                 ),
@@ -280,7 +294,7 @@ def build_map(route: RouteResult, day: int | None = None, trip_start: str | None
                 "geometry": {"type": "Point", "coordinates": [s.lon, s.lat]},
                 "properties": {
                     "time": t,
-                    "popup": f"{s.day}일차 {s.order}. {s.name}",
+                    "popup": f"{s.day}일차 {s.order}. {_esc(s.name)}",
                     "icon": "circle",
                     "iconstyle": {"fillColor": CATEGORIES[s.category][2], "fillOpacity": 0.9, "stroke": True,
                                   "color": "#fff", "radius": 7},

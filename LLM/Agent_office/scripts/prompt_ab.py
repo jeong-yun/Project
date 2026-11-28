@@ -18,13 +18,19 @@
     python scripts/prompt_ab.py grade --fake              # 가짜 모델로 눈가림 채점
     python scripts/prompt_ab.py draft --env <.env 경로>   # 실제 모델 (키는 그 파일에서 환경 변수로만 읽는다)
     python scripts/prompt_ab.py lead  --env <.env 경로>
-    python scripts/prompt_ab.py measure                   # 호출 없음: 하네스·점검표·글자 수·코드 실행 검사
+    python scripts/prompt_ab.py measure                   # 호출 없음: 하네스·점검표·글자 수 (코드 실행 검사는 건너뜀)
+    python scripts/prompt_ab.py measure --run-code        # 위 + general_code 답변의 파이썬 코드를 이 PC 에서 실행해 검사 (아래 주의)
     python scripts/prompt_ab.py grade --env <.env 경로>   # 다른 회사 모델이 방식을 가린 채 채점 (순서를 뒤집어 한 번 더)
     python scripts/prompt_ab.py table                     # 호출 없음: 비교표
     옵션: --only <질문 id> · --rest <provider:model> (오늘 한도가 찬 모델을 후보 맨 뒤로) · --graders · --lead-model
 
 결과는 results/prompt_ab/ 에 쌓인다 (.gitignore 대상 — 커밋하지 않는다). 가짜 모델 결과는 results/prompt_ab/_fake/.
 호출 상한(--max-calls, --max-usd)을 넘으면 새 호출을 시작하지 않고 멈춘다. 이미 만든 결과는 다시 만들지 않는다(--force 로 다시).
+
+--run-code 주의: 모델이 쓴 코드를 격리(샌드박스) 없이 이 PC 에서 내 계정 권한으로 실행한다 — 파일·네트워크에 닿을 수 있다.
+그래서 기본은 꺼져 있고, 끄면 그 검사는 통과·실패로 세지 않고 '건너뜀'으로 적는다. 먼저 results/prompt_ab/general_code/ 의
+답변 코드를 읽어 보고 켠다. 켜면 그 코드에는 환경 변수를 허용 목록(CHILD_ENV_KEEP)만 넘기고(환경 변수의 API 키는 넘어가지
+않는다), 새 임시 폴더에서 30초 안에 끝나게 한다. 그래도 이 PC 의 파일(.env 포함)을 읽거나 네트워크를 쓰는 것은 막지 못한다.
 """
 
 import argparse
@@ -227,6 +233,7 @@ class Ctx:
         self.ranks, self.models, self.settings = load_ranks(), load_models(), load_settings()
         self.verification = load_verification()
         self.force = bool(getattr(args, "force", False))
+        self.run_code = bool(getattr(args, "run_code", False))  # measure: 답변의 코드를 실제로 실행할지 (기본 안 함)
         only = getattr(args, "only", None)
         self.questions = [q for q in QUESTIONS if not only or q["id"] in only.split(",")]
         self.lead_model = getattr(args, "lead_model", None)
@@ -471,8 +478,25 @@ print(json.dumps(out))
 '''
 
 
+# 답변의 코드를 돌리는 자식 프로세스에 넘기는 환경 변수 — 파이썬이 뜨는 데 필요한 것만 (Windows·Linux).
+# 여기 없는 것은 넘기지 않는다: 이 PC 의 환경 변수(--env 로 읽은 것 포함)에 있는 제공처 키·토큰이 그 코드에 넘어가지 않게.
+# (파일로 저장된 키까지 막는 것은 아니다 — 격리가 아니다.)
+CHILD_ENV_KEEP = ("SYSTEMROOT", "WINDIR", "PATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "LC_CTYPE")
+CODE_SKIPPED = "건너뜀 — 답변의 코드를 실행하지 않았다 (실행하려면 measure --run-code)"
+
+
+def child_env(tmp: str) -> dict[str, str]:
+    """코드 실행 검사용 최소 환경. 임시 파일 자리(TEMP·TMP·TMPDIR)도 그 임시 폴더로 돌려, 끝나면 함께 지워지게 한다."""
+    kept = {name: os.environ[name] for name in CHILD_ENV_KEEP if name in os.environ}
+    return {**kept, "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
+
+
 def code_tests(answer: str) -> dict:
-    """답변의 파이썬 코드에서 import·함수·상수 정의만 남겨(사용 예 실행 제외) top_ips 를 실제 CSV 로 돌려 본다."""
+    """답변의 파이썬 코드에서 import·함수·상수 정의만 남겨(사용 예 실행 제외) top_ips 를 실제 CSV 로 돌려 본다.
+
+    모델이 쓴 코드를 실행한다. 격리(샌드박스)가 아니다 — 남긴 정의의 종류만 볼 뿐 내용은 보지 않고, 그 코드는 내 계정
+    권한으로 돈다. 그래서 measure --run-code 일 때만 부르고, 자식에는 최소 환경·새 임시 폴더·입력 없음·30초 제한을 준다.
+    """
     kept = []
     for block in extract_code_blocks(answer, "python", "py"):
         try:
@@ -489,7 +513,8 @@ def code_tests(answer: str) -> dict:
         tester.write_text(CODE_TESTER, encoding="utf-8")
         try:
             proc = subprocess.run([sys.executable, "-I", str(tester), str(code)], capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=30, cwd=tmp)
+                                  encoding="utf-8", errors="replace", timeout=30, cwd=tmp, env=child_env(tmp),
+                                  stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return {"30초 안에 끝남": False}
     try:
@@ -510,10 +535,13 @@ def measure_one(q: dict, variant: str, ctx: Ctx) -> dict | None:
            "harness_failed": [h["validator"] for h in meta["harness"] if not h["passed"]],
            "check_hit": sum(checks.values()), "check_total": len(checks), "check_missing": [k for k, v in checks.items() if not v],
            "same_as_child": any(text.strip() == c["content"].strip() for c in cap["children"])}
-    if q["id"] == "general_code":
+    if q["id"] == "general_code" and ctx.run_code:
         tests = code_tests(text)
         out.update(code_pass=sum(v is True for v in tests.values()), code_total=len(tests),
                    code_fail={k: v for k, v in tests.items() if v is not True})
+    elif q["id"] == "general_code":
+        # 건너뛴 검사는 통과·실패 어느 쪽으로도 세지 않는다 — 숫자 칸(code_pass·code_total)을 만들지 않고 사실만 적는다
+        out["code_tests"] = CODE_SKIPPED
     if q["team"] == "security_governance":
         out["governance"] = governance.answer_metrics(text, cap["options"])
         out["json_blocks"] = len(extract_code_blocks(text, "json"))
@@ -524,14 +552,24 @@ def measure_one(q: dict, variant: str, ctx: Ctx) -> dict | None:
 
 
 def run_measure(ctx: Ctx) -> None:
+    if ctx.run_code and any(q["id"] == "general_code" for q in ctx.questions):
+        print("⚠️ --run-code: general_code 답변(모델이 쓴 파이썬 코드)을 이 PC 에서 실행합니다 — 격리가 아닙니다 "
+              "(파일·네트워크는 막지 못합니다). 환경 변수는 허용 목록만 넘기고, 새 임시 폴더에서 30초 안에 끝나게 합니다.")
     rows = {q["id"]: [m for v in VARIANTS if (m := measure_one(q, v, ctx))] for q in ctx.questions}
     (ctx.out / "measure.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     for qid, items in rows.items():
         for m in items:
-            extra = {k: v for k, v in m.items() if k in ("code_pass", "code_fail", "governance", "json_blocks", "budget_amounts",
-                                                         "same_as_child", "check_missing", "harness_failed") and v not in ([], {}, False)}
+            extra = {k: v for k, v in m.items() if k in ("code_pass", "code_fail", "code_tests", "governance", "json_blocks",
+                                                         "budget_amounts", "same_as_child", "check_missing", "harness_failed")
+                     and v not in ([], {}, False)}
             print(f"{qid:<20} {m['variant']:<3} {m['chars']:>6,}자 하네스 {'통과' if m['harness_ok'] else '실패'} "
                   f"점검표 {m['check_hit']}/{m['check_total']} {json.dumps(extra, ensure_ascii=False)}")
+    skipped = sum("code_tests" in m for items in rows.values() for m in items)
+    if skipped:
+        print(f"\n⚠️ 코드 실행 검사를 건너뛰었습니다 (general_code 답변 {skipped}개) — 통과·실패로 세지 않았습니다.\n"
+              "   이 검사는 모델이 쓴 파이썬 코드를 격리 없이 이 PC 에서 실제로 실행합니다. "
+              f"먼저 {ctx.out / 'general_code'} 의 답변 코드를 읽어 보고,\n"
+              f"   실행해도 괜찮으면 `python scripts/prompt_ab.py measure{' --fake' if ctx.fake else ''} --run-code` 로 다시 돌리세요.")
 
 
 # ── grade: 방식을 가린 채 다른 회사 모델이 채점 ─────────────────────────────
@@ -704,6 +742,11 @@ def main() -> None:
     parser.add_argument("--max-usd", type=float, default=5.0, help="청구 추정 비용 상한")
     parser.add_argument("--rest", help="오늘 한도가 찬 모델을 후보 맨 뒤로 (provider:model, 쉼표로 여러 개)")
     parser.add_argument("--force", action="store_true", help="이미 있는 결과도 다시 만든다")
+    parser.add_argument("--run-code", action="store_true",
+                        help="measure 에서 general_code 답변(모델이 쓴 파이썬 코드)을 이 PC 에서 실제로 실행해 검사한다. "
+                             "기본은 실행하지 않고 '건너뜀'으로 적는다. 격리(샌드박스)가 아니다 — 그 코드는 내 계정 권한으로 "
+                             "파일(.env 포함)·네트워크에 닿을 수 있으니, 답변 코드를 먼저 읽어 보고 켠다 "
+                             "(환경 변수는 허용 목록만 넘긴다 — 환경 변수에 있는 API 키는 그 코드에 넘어가지 않는다)")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

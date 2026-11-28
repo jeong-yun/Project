@@ -179,6 +179,11 @@ def load_team_general():
     return load_team("general")
 
 
+def edits_block(human: str) -> str:
+    """'사람이 고친 곳' 데이터 표시선 안의 글 — 고친 줄은 모델이 썼던 글이 섞여 있어 표시선으로 감싸 준다 (core/feedback.py EDITS_BEGIN)."""
+    return human.split(feedback.EDITS_BEGIN, 1)[1].split(feedback.EDITS_END, 1)[0]
+
+
 def test_lesson_prompt_shows_the_lines_the_human_changed_even_far_down():
     lines = [f"{i}번 줄 — 본문 " + "가" * 40 for i in range(200)]  # 약 1만 자
     original = "\n".join(lines)
@@ -186,12 +191,12 @@ def test_lesson_prompt_shows_the_lines_the_human_changed_even_far_down():
     system, human = lesson_prompt(changed, original)
     assert "사람이 고친 곳" in human
     assert "- 180번 줄 — 본문" in human and "+ 180번 줄 — 사람이 고친 본문" in human  # 뒤쪽을 고쳐도 보인다
-    assert "3번 줄" not in human.split("사람이 고친 곳")[1]  # 바뀌지 않은 줄은 넣지 않는다
+    assert "3번 줄" not in edits_block(human)  # 바뀌지 않은 줄은 넣지 않는다
     assert "사람이 직접 수정한 최종 답변" not in human
     # 고친 곳이 아주 많으면 한도까지만 넣고 잘렸다고 알린다
     many = "\n".join(line + " (고침)" for line in lines)
     _, human = lesson_prompt(many, original)
-    shown = human.split("사람이 고친 곳")[1]
+    shown = edits_block(human)
     assert len(shown) < feedback.EDIT_DIFF_CHARS + 300 and "생략" in shown
 
 
@@ -201,7 +206,7 @@ def test_lesson_prompt_without_a_usable_diff_falls_back_to_the_answer():
     steps = [child("am_action", "다른 사람 결과")]  # 채택한 안의 원래 글을 찾지 못하면 전처럼 앞부분을 준다
     decision = HumanDecision(action="adopt", adopted_node_id="staff_case", final_answer="고친 답", edited=True, score=3)
     human = feedback.build_feedback_messages("질문", steps, decision, {}, load_team_general())[1].content
-    assert "사람이 직접 수정한 최종 답변:\n고친 답" in human
+    assert "사람이 직접 수정한 최종 답변:\n" in human and edits_block(human).strip() == "고친 답"
 
 
 def test_lesson_prompt_lets_the_model_skip_agents_with_nothing_to_learn():

@@ -335,6 +335,26 @@ def test_info_center_no_department_later_then_make(app_env, use_script, depts, m
     assert not at.exception and at.text_area(key="info_text") is not None
 
 
+def test_info_center_shows_proposed_text_as_text_not_markup(app_env, use_script, depts):
+    """새 부서 제안은 모델이 쓴 글이다 — HTML 을 그대로 그리는 칸(unsafe_allow_html)에 태그가 살아서 들어가면 안 된다."""
+    use_script(Script(MeetingResult=MeetingResult(analysis="세무", verdicts=verdicts(depts, {}), best_dept_id=""),
+                      NewDeptProposal=proposal(tools_needed=["<b>x</b>", "R&D 자료"], emoji="<i>e</i>",
+                                               dept_name="<img src=x>세무부", team_name="<b>x</b>팀")))
+    at = home()
+    at.text_area(key="info_text").input(TAX_Q + " <b>x</b>").run()
+    at = at.button(key="info_go").click().run()
+    assert not at.exception, at.exception
+    tools = next(m for m in at.markdown if "필요한 도구" in m.value)
+    assert tools.allow_html and "&lt;b&gt;x&lt;/b&gt; · R&amp;D 자료" in tools.value  # 화면에는 <b>x</b> · R&D 자료 글자로 보인다
+    at = at.button(key="info_later").click().run()  # [나중에] → 🗂 추후 진행 목록에도 같은 글이 나온다
+    assert not at.exception, at.exception
+    raw = [m.value for m in at.markdown if m.allow_html]
+    later = next(v for v in raw if "세무부" in v)
+    assert "&lt;i&gt;e&lt;/i&gt; &lt;img src=x&gt;세무부" in later and "&lt;b&gt;x&lt;/b&gt;팀" in later
+    assert TAX_Q + " &lt;b&gt;x&lt;/b&gt;" in later  # 사람이 붙여 넣은 질문도 글자로
+    assert not [v for v in raw if "<b>x</b>" in v or "<img src=x>" in v or "<i>e</i>" in v]
+
+
 def test_command_center_line_goes_through_scope_check(app_env):
     at = AppTest.from_file(APP, default_timeout=90)
     at.query_params["view"] = "team"

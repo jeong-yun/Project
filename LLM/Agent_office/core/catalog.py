@@ -508,19 +508,29 @@ def apply_plan(catalog: Catalog, plan: dict, final_entry: str, d: date | None = 
 # ─── git (CS 저장소) ────────────────────────────────────────────────────
 
 
+# 카탈로그 폴더의 내용은 원격(GitHub)에서 받아 온다. git 은 시작 폴더가 git 폴더 모양(HEAD·objects·refs·config)이면
+# 그 폴더를 저장소로 보고 그 안의 config 를 쓴다 → .git 으로 찾은 저장소만 쓰게 한다 (git 2.38 부터, 옛 git 은 무시).
+GIT = ("git", "-c", "safe.bareRepository=explicit")
+
+
 def repo_root(path: Path) -> Path | None:
-    """path 가 들어 있는 git 저장소의 최상위 폴더."""
+    """path 가 들어 있는 git 저장소의 최상위 폴더 — path 자신이나 그 위 폴더이고 .git 이 있을 때만, 아니면 None.
+
+    .git 은 git 이 추적하지 않아 받아 온 파일로는 생기지 않는다 — git 이 다른 폴더를 출력해도(옛 git) 여기서 걸러 낸다."""
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True,
+        out = subprocess.run([*GIT, "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return Path(out.stdout.strip()) if out.returncode == 0 else None
+    if out.returncode != 0 or not out.stdout.strip():
+        return None
+    top = Path(out.stdout.strip())
+    return top if Path(path).resolve().is_relative_to(top.resolve()) and (top / ".git").exists() else None
 
 
 def git(repo: Path, *args: str, timeout: int = 60, env: dict | None = None) -> tuple[bool, str]:
     try:
-        out = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=repo, capture_output=True, text=True,
+        out = subprocess.run([*GIT, "-c", "core.quotepath=false", *args], cwd=repo, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=timeout,
                              env={**os.environ, **env} if env else None)
     except subprocess.TimeoutExpired:

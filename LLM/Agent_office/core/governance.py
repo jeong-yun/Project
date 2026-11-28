@@ -23,6 +23,7 @@ import yaml
 
 from core.config import BASE_DIR, CONFIG_DIR
 from core.harness.base import find_json
+from core.iac import plain_files
 
 CONTROLS_DIR = CONFIG_DIR / "controls"
 FRAMEWORK_FILES = {"ISMS-P": "isms_p.yaml", "ISO/IEC 27001:2022": "iso27001_2022.yaml", "NIST CSF 2.0": "nist_csf_2.yaml"}
@@ -222,12 +223,12 @@ def resolve_dir(path: str) -> Path:
 
 
 def read_evidence_dir(path: str | Path) -> dict[str, str]:
-    """폴더 안 텍스트 증적 파일 {상대 경로: 내용} (정해 둔 확장자만, 이름순)."""
+    """폴더 안 텍스트 증적 파일 {상대 경로: 내용} (정해 둔 확장자만, 이름순). 숨김 폴더(.git 등)·링크는 뺀다 — iac.plain_files."""
     root = resolve_dir(str(path))
     if not root.is_dir():
         raise FileNotFoundError(f"증적 폴더가 없습니다: {root}")
-    files = sorted(p for p in root.rglob("*") if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in EVIDENCE_SUFFIXES)
-    return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in files}
+    return {rel: p.read_text(encoding="utf-8", errors="replace") for rel, p in plain_files(root).items()
+            if p.suffix.lower() in EVIDENCE_SUFFIXES}
 
 
 def evidence_bundle(files: dict[str, str]) -> str:

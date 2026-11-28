@@ -5,12 +5,13 @@
   framework  : 통제 대응을 보여 줄 프레임워크 (ISMS-P / ISO/IEC 27001:2022 / NIST CSF 2.0, 비우면 ISMS-P)
   use_sample : 켜면 가상 회사 샘플 IaC (teams/infra_security/samples/sample_corp)
   iac_dir    : IaC 폴더 (자율 실행용, 앱 폴더 기준 상대 경로 가능)
-  iac        : 붙여 넣은 IaC 글 (iac_name 으로 파일 이름, 비우면 내용으로 종류를 짐작)
+  iac        : 붙여 넣은 IaC 글 (iac_name 으로 파일 이름, 비우면 내용으로 종류를 짐작. 절대 경로·'..' 를 적으면 이름만 쓴다)
   external   : false 면 외부 스캐너를 쓰지 않는다 (기본: 설치돼 있으면 쓴다)
 하네스에 넘기는 값: iac_files(수정안 재검사 검증기 iac_fix — 원본 전부) · control_framework(통제 번호 검증기) · iac_source
 """
 
 import re
+from pathlib import PureWindowsPath
 
 from core import iac
 from core.schemas import ModelsConfig, ToolResult
@@ -47,10 +48,14 @@ def collect(inputs: dict) -> tuple[dict[str, str], str, list[str]]:
         source = "teams/infra_security/samples/sample_corp" if inputs.get("use_sample") else str(folder)
     pasted = str(inputs.get("iac") or "")
     if pasted.strip():
-        name = str(inputs.get("iac_name") or "").strip() or _guess_name(pasted)
+        typed = str(inputs.get("iac_name") or "").strip() or _guess_name(pasted)
+        # 경로째 적은 이름(C:\…\main.tf · ../main.tf)은 파일 이름만 쓴다 — 붙여 넣은 글이 그 경로에 쓰이면 안 된다 (iac.run_external)
+        name = typed if not typed or iac.safe_rel(typed) else PureWindowsPath(typed).name
         if name and iac.file_kind(name):
             files[name] = pasted
             source = source or "붙여 넣은 글"
+            if name != typed:
+                notes.append(f"파일 이름에 절대 경로나 '..' 가 있어 이름만 썼습니다: {name} — main.tf 나 modules/a/main.tf 처럼 적어 주세요.")
         else:
             notes.append("붙여 넣은 글의 종류를 모르겠습니다 — 파일 이름(main.tf / deploy.yaml / Dockerfile)을 적어 주세요.")
     for name in [n for n, t in files.items() if len(t) > iac.MAX_FILE_CHARS]:

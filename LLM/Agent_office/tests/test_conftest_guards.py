@@ -200,4 +200,5 @@ def test_temp_repos_and_local_git_still_run(no_network_git, monkeypatch, tmp_pat
     real_repo = Path(__file__).resolve().parents[3]
     assert catalog.git_fetch(tmp_path, quiet=True)[0]  # 임시 폴더의 가짜 origin 은 test_concept 이 실제로 쓴다
     catalog.git_status(real_repo, "LLM")  # 진짜 저장소라도 네트워크가 없는 명령은 그대로
-    assert [c[3] for c in ran] == ["fetch", "status"] and no_network_git == []
+    at = len(catalog.GIT) + 2  # git 과 그 공통 옵션(catalog.GIT) · "-c core.quotepath=false" 다음이 하위 명령
+    assert [c[at] for c in ran] == ["fetch", "status"] and no_network_git == []

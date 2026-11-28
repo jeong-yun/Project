@@ -238,3 +238,179 @@ def test_records_without_change_time_fall_back_to_the_off_side(tmp_path, monkeyp
     aligned: list = []
     assert feedback_sync.import_lessons(b, folder, aligned) == 0 and len(aligned) == 1
     assert _state(b) == {"출처를 단다": False}
+
+
+# ─── 문장에 비공개 글이 그대로 든 교훈은 내보내지 않는다 — '사람 코멘트:' 표시에 기대지 않는 검사 (보안 점검 run-1) ─────
+# 표시는 코드가 붙인 코멘트 사본만 가린다. 그 앞의 문장은 모델이 질문·답변·코멘트를 보고 쓴 글이라 그 글이 그대로 들어갈 수 있다.
+
+PRIVATE_Q = "삼성전자 120주를 평단 71,500원에 들고 있는데 다음 주에 절반 팔지 알려 줘"
+
+
+def decided(path, comment: str = "", question: str = PRIVATE_Q, answer: str = SECRET_A) -> Storage:
+    """질문·최종 답변·코멘트가 저장된 결정 1건 (stock 팀 · 실행 r1)."""
+    storage = Storage(path)
+    storage.create_run("r1", "stock", "lead", question)
+    storage.save_decision("r1", HumanDecision(action="adopt", adopted_node_id="lead", final_answer=answer, score=4, comment=comment))
+    return storage
+
+
+def test_lesson_that_copies_the_comment_or_the_question_is_withheld(tmp_path, monkeypatch):
+    """코멘트가 문장에 그대로 있으면 코드는 '(사람 코멘트: …)'를 붙이지 않는다 — 표시만 떼는 내보내기는 그 문장을 그대로 올렸다.
+    채택되지 않은 팀원의 교훈에도 표시가 붙지 않는다."""
+    from core.feedback import _with_human_comment
+
+    monkeypatch.delenv(feedback_sync.ENV, raising=False)
+    storage = decided(tmp_path / "runs.db", comment="DUMMY-PRIVATE-123")
+    quoted = _with_human_comment(Lesson(agent_id="lead", kind="improve", lesson="DUMMY-PRIVATE-123 기준으로 다시 계산한다"),
+                                 storage.get_run("r1")["decision"])
+    assert "사람 코멘트" not in quoted.lesson  # 표시가 없다 → 표시를 떼는 것으로는 가려지지 않는다
+    copied = Lesson(agent_id="am_data", kind="praise", lesson="'삼성전자 120주를 평단 71,500원에 들고' 있는지부터 확인한다")
+    fine = Lesson(agent_id="staff", kind="praise", lesson="시세 출처와 기준일을 단다")
+    ids = storage.add_lessons("stock", "r1", [quoted, copied, fine])
+    folder = tmp_path / "knowledge"
+    out = feedback_sync.export(storage, folder)
+
+    files = {p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()}
+    for private in ("DUMMY-PRIVATE-123", "삼성전자", "71,500"):
+        assert private not in "".join(files.values())
+    assert out["lessons"] == 1 and out["withheld"] == 2 and "시세 출처와 기준일을 단다" in files["lessons.jsonl"]
+    # 조용히 빼지 않는다 — 몇 개를, 어느 번호(📚 교훈 관리의 #번호)를 뺐는지와 다음에 할 일을 알린다
+    note = next(line for line in files["교훈.md"].splitlines() if "올리지 않은 교훈" in line)
+    assert "2개" in note and f"#{ids[0]}" in note and f"#{ids[1]}" in note and f"#{ids[2]}" not in note
+    assert "📚 교훈 관리" in note and out["withheld_note"] == note
+    assert prompt_lessons(storage, "stock", "lead", 5) == [quoted.lesson]  # 이 PC 의 교훈은 그대로 — 프롬프트에는 계속 들어간다
+
+    storage.update_lesson(ids[0], lesson="기준가를 먼저 확인하고 계산한다")  # 📚 교훈 관리에서 일반 지침으로 고치면 올라간다
+    storage.delete_lesson(ids[1])
+    out = feedback_sync.export(storage, folder)
+    assert out["lessons"] == 2 and out["withheld"] == 0 and out["withheld_note"] == ""
+    assert "올리지 않은 교훈" not in (folder / "교훈.md").read_text(encoding="utf-8")
+
+
+def test_new_lesson_waits_until_the_decision_is_stored(tmp_path, monkeypatch):
+    """앱은 교훈을 먼저 저장하고(그래프) 결정을 그 뒤에 저장한다 — 그 사이의 자동 내보내기에는 견줄 코멘트가 아직 없다."""
+    folder = tmp_path / "knowledge"
+    monkeypatch.setenv(feedback_sync.ENV, str(folder))
+    storage = Storage(tmp_path / "runs.db")
+    storage.create_run("r1", "stock", "lead", "질문")
+    storage.add_lessons("stock", "r1", [Lesson(agent_id="lead", kind="improve", lesson="DUMMY-PRIVATE-123 기준으로 다시 계산한다"),
+                                        Lesson(agent_id="staff", kind="praise", lesson="시세 출처와 기준일을 단다")])
+    assert (folder / "lessons.jsonl").read_text(encoding="utf-8") == "" and storage.last_feedback_sync["pending"] == 2
+    storage.save_decision("r1", HumanDecision(action="adopt", adopted_node_id="lead", final_answer="답", comment="DUMMY-PRIVATE-123"))
+    text = (folder / "lessons.jsonl").read_text(encoding="utf-8")
+    assert "DUMMY-PRIVATE-123" not in text and "시세 출처와 기준일을 단다" in text
+    assert storage.last_feedback_sync["withheld"] == 1 and storage.last_feedback_sync["pending"] == 0
+    assert len(Storage(tmp_path / "runs.db").list_lessons("stock")) == 2  # 다시 켜도(가져오기) 뺀 교훈이 두 번 들어가지 않는다
+
+
+def test_merged_lesson_is_checked_against_the_comments_it_carries(tmp_path):
+    """합친 교훈은 실행 기록이 없다(run_id 없음) — 제 끝에 붙은 사람 코멘트 원문과 견준다."""
+    comment = "표 제목에는 반드시 DUMMY-DAY-99 기준 잔고를 적어 달라"  # 날짜 모양 글은 쓰지 않는다 — 파일의 created_at(오늘)과 겹친다
+    storage = Storage(tmp_path / "runs.db")
+    storage.add_lessons("stock", None, [
+        Lesson(agent_id="lead", kind="improve", lesson=f"표 제목에는 반드시 DUMMY-DAY-99 기준 잔고를 적는다 (사람 코멘트: {comment})"),
+        Lesson(agent_id="lead", kind="improve", lesson=f"표 제목에 기준일을 적는다 (사람 코멘트: {comment})"),
+    ])
+    out = feedback_sync.export(storage, tmp_path / "knowledge")
+    text = (tmp_path / "knowledge" / "lessons.jsonl").read_text(encoding="utf-8")
+    assert out["lessons"] == 1 and out["withheld"] == 1 and "DUMMY-DAY-99" not in text and "표 제목에 기준일을 적는다" in text
+
+
+def test_check_looks_for_copied_text_not_for_shared_words(tmp_path):
+    """낱말이나 짧은 말이 겹치는 것으로는 막지 않는다 — 코멘트를 일반 지침으로 바꾼 보통 교훈은 그대로 올라간다.
+    한계: 글자 비교뿐이라 말을 바꿔 옮긴 내용, 짧은 사실 하나(이름·숫자)는 가려내지 못한다 (README 8-1)."""
+    storage = decided(tmp_path / "runs.db", comment="출처 링크를 달아 줘\n네", question="FlashAttention 을 정리해 줘")
+    storage.add_lessons("stock", "r1", [Lesson(agent_id="lead", kind="improve", lesson="모든 주장에 출처 링크를 단다"),
+                                        Lesson(agent_id="staff", kind="praise", lesson="네트워크 용어는 풀어 쓴다"),
+                                        Lesson(agent_id="am_data", kind="praise", lesson="FlashAttention 같은 원전 논문을 확인한다")])
+    # 실행 기록이 이 PC 에 없는 교훈(다른 PC 에서 가져온 것 — 이미 공개 파일에 있던 것)은 견줄 글이 없어 전처럼 올라간다
+    storage.add_lessons("stock", "다른 PC 의 실행", [Lesson(agent_id="lead", kind="praise", lesson="표에 기준일을 단다")])
+    out = feedback_sync.export(storage, tmp_path / "knowledge")
+    assert out["lessons"] == 4 and out["withheld"] == 0 and out["pending"] == 0
+
+
+def test_fast_copy_check_agrees_with_checking_every_window():
+    """_shares_run 은 훑는 횟수를 줄인 것일 뿐이다 — 창을 하나씩 다 찾는 방법과 답이 같아야 한다 (같은 구간이 있을 때도, 없을 때도)."""
+    import random
+
+    def every_window(lesson: str, text: str) -> bool:
+        n = feedback_sync.COPY_RUN
+        return any(lesson[i:i + n] in text for i in range(len(lesson) - n + 1))
+
+    rng, seen = random.Random(7), set()
+    for _ in range(3000):
+        text = "".join(rng.choice("가나다라") for _ in range(rng.randint(0, 120)))
+        lesson = "".join(rng.choice("가나다라") for _ in range(rng.randint(0, 60)))
+        if rng.random() < 0.6 and len(text) >= 10:  # 일부러 옮겨 적은 구간을 넣는다 (기준 길이 바로 아래·딱 맞게·위)
+            run, at = rng.randint(10, 22), rng.randint(0, len(lesson))
+            start = rng.randint(0, max(0, len(text) - run))
+            lesson = lesson[:at] + text[start:start + run] + lesson[at:]
+        want = every_window(lesson, text)
+        assert feedback_sync._shares_run(lesson, text) == want, (lesson, text)
+        seen.add(want)
+    assert seen == {True, False}  # 두 경우를 모두 실제로 견줬다
+
+
+def test_lesson_that_copies_a_step_result_or_a_review_note_is_withheld(tmp_path):
+    """교훈 모델과 규칙 교훈이 보는 재료는 단계별 결과와 검토 코멘트·지적이다 — 그 글을 그대로 옮긴 문장도 올리지 않는다.
+    반려한 업무는 최종 답변이 비어 있어, 이 재료와 견주지 않으면 답변 쪽 비교가 아예 없다."""
+    from core.schemas import ReviewResult
+
+    storage = Storage(tmp_path / "runs.db")
+    storage.create_run("r1", "stock", "lead", "다음 주 계획을 세워 줘")
+    model = ModelSpec(provider="openai", model="x")
+    review = ReviewResult(analysis="a", issues=["'보유 주식은 DUMMY-PRICE 에 절반 매도' 의 근거가 없다"], score=4, verdict="revise",
+                          comment="DUMMY-STEP 단정이 많아 다시 써야 한다고 봄", revised_answer="")
+    storage.save_steps("r1", [
+        AgentAnswer(node_id="am_data", rank_id="staff", kind="draft", content="초안: 보유 주식은 DUMMY-PRICE 에 절반 매도하고 나머지는 둔다", model=model),
+        AgentAnswer(node_id="lead", rank_id="team_lead", kind="review", content="고친 안", review=review, model=model),
+    ], "awaiting_human")
+    storage.save_decision("r1", HumanDecision(action="reject", final_answer="", score=2, comment=""))
+    storage.add_lessons("stock", "r1", [
+        Lesson(agent_id="am_data", kind="improve", lesson="'보유 주식은 DUMMY-PRICE 에 절반 매도'처럼 근거 없는 단정은 쓰지 않는다"),  # 초안을 옮김
+        Lesson(agent_id="lead", kind="improve", lesson="검토에서 보완된 점을 반영할 것: 'DUMMY-STEP 단정이 많아 다시 써야 한다고 봄'."),  # 검토 코멘트를 옮김
+        Lesson(agent_id="staff", kind="improve", lesson="단정하기 전에 근거를 먼저 적는다"),
+    ])
+    out = feedback_sync.export(storage, tmp_path / "knowledge")
+    text = (tmp_path / "knowledge" / "lessons.jsonl").read_text(encoding="utf-8")
+    assert out["lessons"] == 1 and out["withheld"] == 2 and "DUMMY" not in text and "단정하기 전에 근거를 먼저 적는다" in text
+
+
+def test_merged_lesson_is_checked_against_the_runs_of_withheld_lessons(tmp_path, monkeypatch):
+    """합친 교훈은 실행 기록이 없다. 같은 팀원의 '올리지 않은 교훈'이 나온 업무의 글과 견준다 — 방금 뺀 문장이 합치기를 거쳐 그대로 나가지 않게.
+    그 업무의 결정이 아직 저장되지 않은 동안에는 합친 교훈도 기다린다 (앱은 교훈 저장·합치기를 결정 저장보다 먼저 한다)."""
+    monkeypatch.setenv(feedback_sync.ENV, str(tmp_path / "knowledge"))
+    comment = "내 계좌 잔고 DUMMY-PRIVATE-123 기준으로 다시"
+    copied = "내 계좌 잔고 DUMMY-PRIVATE-123 기준으로 다시 계산한다"  # 코멘트가 문장에 그대로 — 표시('사람 코멘트:')가 붙지 않는 경우
+    storage = Storage(tmp_path / "runs.db")
+    storage.create_run("r1", "stock", "lead", "첫 질문")
+    storage.save_decision("r1", HumanDecision(action="adopt", adopted_node_id="lead", final_answer="답", score=3, comment=comment))
+    storage.add_lessons("stock", "r1", [Lesson(agent_id="lead", kind="improve", lesson=copied)])
+    storage.create_run("r2", "stock", "lead", "둘째 질문")
+    storage.add_lessons("stock", "r2", [Lesson(agent_id="lead", kind="improve", lesson=copied)])  # 결정 저장 전 (앱 순서)
+    storage.add_lessons("stock", None, [Lesson(agent_id="lead", kind="improve", lesson=copied),  # 둘을 합친 교훈
+                                        Lesson(agent_id="staff", kind="praise", lesson="표에 기준일을 단다")])  # 다른 팀원의 합친 교훈
+    path = tmp_path / "knowledge" / "lessons.jsonl"
+    assert "DUMMY" not in path.read_text(encoding="utf-8") and storage.last_feedback_sync["pending"] == 2  # r2 의 교훈 + 합친 교훈
+    storage.save_decision("r2", HumanDecision(action="adopt", adopted_node_id="lead", final_answer="답", score=3, comment=comment))
+    sync = storage.last_feedback_sync
+    assert "DUMMY" not in path.read_text(encoding="utf-8") and sync["withheld"] == 3 and sync["pending"] == 0 and sync["lessons"] == 1
+
+
+def test_lessons_of_a_discarded_undecided_run_are_removed_with_it(tmp_path, monkeypatch):
+    """결정이 저장되지 못한 업무(결정 반영 중 멈춤)를 버리면 그 업무에서 나온 교훈도 함께 지운다.
+    남겨 두면 견줄 글(질문·답변)이 없어져, 검사를 받지 못한 문장이 그대로 공개 파일로 나간다."""
+    monkeypatch.setenv(feedback_sync.ENV, str(tmp_path / "knowledge"))
+    storage = Storage(tmp_path / "runs.db")
+    storage.create_run("r1", "stock", "lead", "삼성전자 120주를 평단 71,500원에 들고 있다")
+    storage.add_lessons("stock", "r1", [Lesson(agent_id="lead", kind="improve", lesson="'삼성전자 120주를 평단 71,500원에 들고' 있는지부터 확인한다")])
+    assert storage.last_feedback_sync["pending"] == 1
+    storage.delete_run("r1")
+    assert storage.list_lessons("stock") == []
+    out = feedback_sync.export(storage, tmp_path / "knowledge")
+    assert out["lessons"] == 0 and "삼성전자" not in (tmp_path / "knowledge" / "lessons.jsonl").read_text(encoding="utf-8")
+    # 결정이 저장된 업무의 교훈은 그대로 둔다 (delete_run 은 결정 없는 업무 정리용이지만, 혹시 불려도 교훈을 지우지 않는다)
+    kept = decided(tmp_path / "kept.db", comment="좋아요")
+    kept.add_lessons("stock", "r1", [Lesson(agent_id="lead", kind="praise", lesson="표에 기준일을 단다")])
+    kept.delete_run("r1")
+    assert len(kept.list_lessons("stock")) == 1

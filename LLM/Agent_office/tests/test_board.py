@@ -1,10 +1,14 @@
 """📺 전체 화면 보드 (board_ui.py) — 데이터 변환, 안전한 HTML, 화면 연기 테스트."""
 
+import base64
 import json
+import re
 from pathlib import Path
 
 import board_ui
 from core.config import load_models, load_settings
+
+LINE_BREAKS = "\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}"  # U+2028·2029 — 옛 브라우저는 스크립트 글 안의 이 글자를 줄 끝으로 읽는다
 
 SNAP = {
     "collected_at": 1_700_000_000,
@@ -62,6 +66,36 @@ def test_board_html_escapes_script_breakout():
     payload = page.split("var D = ", 1)[1].split(";\n", 1)[0]
     assert "</script>" not in payload  # 데이터 속 글자가 스크립트를 끝내지 못한다
     assert json.loads(payload.replace("<\\/", "</"))["headline"].startswith("</script>")
+
+
+def test_board_html_keeps_data_markup_out_of_the_script():
+    """'</' 가 없어도 '<!--<script ' 가 든 글은 스크립트 블록이 끝나지 않게 만든다 (보드가 빈 틀만 보이고 멈춤).
+
+    그래서 데이터의 '<' '>' '&' 와 줄 구분 문자(U+2028·2029)는 스크립트 안에 그대로 나오면 안 되고, 읽으면 원래 글이어야 한다.
+    """
+    data = board_ui.board_data(None, load_models(), load_settings())
+    data["headline"] = "x <!--<script y"
+    data["news"] = [{"cat": "AI 뉴스", "title": "</script><b>굵게</b>", "sum": "R&D 예산 <!-- 주석", "src": "e.example", "date": "",
+                     "count": "", "hype": False, "url": "https://e.example/?a=1&b=2" + LINE_BREAKS + "<script >"}]
+    page = board_ui.board_html(data)
+    script = page.split("<script>", 1)[1].split("</script>", 1)[0]  # 보드의 하나뿐인 인라인 스크립트
+    payload = script.split("var D = ", 1)[1].split(";\n", 1)[0]
+    assert not [ch for ch in "<>&" + LINE_BREAKS if ch in payload]
+    assert "<!--" not in script and "<script" not in script.lower()
+    assert script.rstrip().endswith("})();")  # 스크립트가 데이터에서 잘리지 않고 끝까지 있다
+    assert json.loads(payload) == data  # 브라우저(JS)도 같은 표기를 같은 글자로 읽는다
+
+
+def test_board_loads_the_qr_script_only_when_its_hash_matches():
+    """보드 창은 부모 화면(로그인 없는 앱)에 접근할 수 있다 — 밖(cdnjs)에서 받는 스크립트는 내용 해시가 맞을 때만 실행돼야 한다."""
+    page = board_ui.board_html(board_ui.board_data(None, load_models(), load_settings()))
+    tags = re.findall(r"<script\b[^>]*\bsrc=[^>]*>", page)
+    assert len(tags) == 1 and 'src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"' in tags[0]
+    sri = "sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA=="
+    assert f'integrity="{sri}"' in tags[0] and 'crossorigin="anonymous"' in tags[0]
+    assert len(base64.b64decode(sri.split("-", 1)[1], validate=True)) == 64  # sha512 = 64바이트
+    # 해시가 안 맞거나 인터넷이 없어 QRCode 가 없어도 보드는 계속 돈다 — QR 자리에 글자만 (try/catch)
+    assert "try { new QRCode(" in page and 'catch (e) { box.textContent = "QR"; }' in page
 
 
 def test_board_data_without_snapshot():

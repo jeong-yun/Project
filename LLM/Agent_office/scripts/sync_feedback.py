@@ -38,6 +38,8 @@ def main() -> None:
     print(f"교훈 {result['lessons']}개 · 결정 {result['decisions']}건 → {folder}"
           + (f" (가져온 교훈 {imported}개)" if args.action == "import" else ""))
     print("바뀐 파일: " + (", ".join(result["changed"]) if result["changed"] else "없음 (이미 최신)"))
+    if result["withheld_note"]:  # 문장에 비공개 글이 그대로 들어 있어 뺀 교훈 — 조용히 빼지 않는다
+        print(result["withheld_note"])
 
 
 if __name__ == "__main__":

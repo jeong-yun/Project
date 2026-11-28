@@ -33,9 +33,9 @@
 
 | 검사 | 언제 | 하는 일 |
 |---|---|---|
-| 올리기 전 검사 (pre-push 훅, 내 PC) | `git push` 직전 (처음 한 번 `tools\setup_prepush.bat`) | 올리는 커밋의 비밀 값 검사(gitleaks, CI 와 같은 버전·설정) + 바뀐 부분 테스트. 실패하면 push 를 멈춤. [올리기 전 검사 안내](docs/올리기_전_검사.md) |
+| 올리기 전 검사 (pre-push 훅, 내 PC) | `git push` 직전 (처음 한 번 `tools\setup_prepush.bat`) | 올리는 커밋의 비밀 값 검사(gitleaks, CI 와 같은 버전·설정, 병합하면서 넣은 줄 포함) + 바뀐 부분 테스트. 실패하면 push 를 멈춤. [올리기 전 검사 안내](docs/올리기_전_검사.md) |
 | `promote-to-main` | `check/main` 으로 push 할 때 (평소 올리는 길) | 아래 `secret-scan`·`agent-office-tests` 를 돌려 **모두 통과하면** 그 커밋을 main 에 빨리 감기로 반영. 실패하면 main 은 그대로 |
-| `secret-scan` (gitleaks) | push·PR 마다 (`check/main` 은 promote-to-main 안에서) | 새로 들어온 커밋에 키·토큰이 있으면 실패. 값은 로그에 가려서 보여 줌 |
+| `secret-scan` (gitleaks) | push·PR 마다 (`check/main` 은 promote-to-main 안에서) | 새로 들어온 커밋에 키·토큰이 있으면 실패 (병합 커밋은 첫 부모와 견준 변경까지 봄). git 이 오류·경고를 내어 커밋을 끝까지 읽지 못하면 통과로 보지 않고 실패. 값은 로그에 가려서 보여 줌 |
 | `secret-scan` 수동 실행 | Actions 탭에서 직접 | 전체 히스토리와 현재 파일 전체를 점검 |
 | `agent-office-tests` | `main` 으로 가는 push·PR, `check/main` push 중 Agent Office 가 바뀐 것 | Agent Office 테스트 전체 (API 키·네트워크 없이 실행) |
 | Dependabot | 한 달에 한 번 | Agent Office 파이썬 패키지·GitHub Actions 업데이트를 묶음 PR 하나씩으로 (메이저 버전은 제외, 자동 병합 안 함). 취약점 수정 PR(저장소 설정의 Dependabot security updates 를 켠 경우)은 이 일정·메이저 제외와 상관없이 따로 옴 |
@@ -46,6 +46,7 @@
 2. 현재 파일에서 키를 지우고 환경 변수로 바꿉니다.
 3. 히스토리 다시 쓰기(force push)는 기본으로 하지 않습니다. 키를 폐기하면 남은 기록은 쓸모가 없어지기 때문입니다.
 4. 폐기를 마친 키만 `.gitleaksignore` 에 gitleaks 지문(fingerprint)과 폐기 날짜를 적어 정기 점검에서 빼 줍니다.
+   같은 값이 병합 커밋에서 한 번 더 잡히면(지문에 병합 커밋 번호가 들어감) 그 지문도 함께 적습니다.
 
 ## 커밋 전 자동 검사 (선택)
 

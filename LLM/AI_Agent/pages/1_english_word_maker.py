@@ -60,7 +60,7 @@ def add_message(role, content):
 
 def print_messages():
     for chat_message in st.session_state["messages_vocab"]:
-        st.chat_message(chat_message.role).write(chat_message.content)
+        st.chat_message(chat_message.role).write(common.defuse_md(chat_message.content))  # 모델 답의 그림·숨은 링크 문법은 글자로
 
 
 def save_vocab_to_disk():
@@ -192,7 +192,7 @@ if user_input:
     chain = create_chain()
 
     answer_text = chain.invoke({"word": user_input})
-    st.chat_message("assistant").markdown(answer_text)
+    st.chat_message("assistant").markdown(common.defuse_md(answer_text))
     add_message("assistant", answer_text)
 
     vocab = st.session_state["vocab"]
@@ -212,7 +212,7 @@ if last_key and last_key in vocab:
     word = entry.get("word", last_key)
     examples = entry.get("examples", {})
 
-    st.write(f"**{word}** 발음")
+    st.write(f"**{common.defuse_md(word)}** 발음")
 
     if st.button("🔊 단어 발음 듣기"):
         audio = tts_bytes(word)
@@ -226,7 +226,7 @@ if last_key and last_key in vocab:
                 break
             col1, col2 = st.columns([3, 1])
             with col1:
-                st.write(f"({label}) {ex}")
+                st.write(common.defuse_md(f"({label}) {ex}"))
             with col2:
                 if st.button(f"🔊 예문 {idx+1}", key=f"ex_{last_key}_{idx}"):
                     audio = tts_bytes(ex)

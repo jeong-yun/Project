@@ -141,9 +141,15 @@ def _team_yaml(team_id: str) -> dict:
     return _yaml_cache.get(str(path), file_sig(path), lambda: _parse_yaml(path)) if path.exists() else {}
 
 
+def in_teams_dir(entry: str) -> bool:
+    """skills_from 항목이 teams/ 안을 가리키는가 — '/' 로 나눈 조각이 모두 평범한 폴더 이름일 때만 (예: _shared/style).
+    '..'·절대 경로·드라이브(:)·역슬래시를 받으면 teams/ 밖 폴더의 *.md 가 에이전트 프롬프트에 들어가 모델 제공처로 나간다."""
+    return all(part not in ("", ".", "..") and not set(part) & set("\\:") for part in str(entry).split("/"))
+
+
 def skill_dirs(team_id: str) -> list[Path]:
-    """스킬 폴더 — skills_from 의 공용 폴더가 먼저, 그 팀의 skills/ 가 나중 (있는 폴더만)."""
-    shared = _team_yaml(team_id).get("skills_from") or []
+    """스킬 폴더 — skills_from 의 공용 폴더가 먼저, 그 팀의 skills/ 가 나중 (있는 폴더만, teams/ 밖을 가리키는 항목은 읽지 않는다)."""
+    shared = [s for s in _team_yaml(team_id).get("skills_from") or [] if in_teams_dir(s)]
     return [d for d in (*(TEAMS_DIR / s for s in shared), TEAMS_DIR / team_id / "skills") if d.is_dir()]
 
 
@@ -336,6 +342,10 @@ def validate_config(ranks: list[Rank], models: ModelsConfig, teams: list[Team]) 
         task_ids = [t.id for t in team.tasks]
         if len(task_ids) != len(set(task_ids)):
             raise ConfigError(f"teams/{team.id}/team.yaml 에 중복된 업무 id 가 있습니다: {task_ids}")
+        outside = [d for d in team.skills_from if not in_teams_dir(d)]
+        if outside:
+            raise ConfigError(f"teams/{team.id}/team.yaml skills_from 에 teams/ 밖을 가리키는 경로가 있습니다: {outside} — "
+                              "teams/ 안의 폴더를 '_shared/style' 처럼 적어 주세요 ('..'·절대 경로·역슬래시는 쓸 수 없습니다)")
         missing_skills = [d for d in team.skills_from if not (TEAMS_DIR / d).is_dir()]
         if missing_skills:
             raise ConfigError(f"teams/{team.id}/team.yaml skills_from 에 없는 폴더: {missing_skills} (teams/ 기준 경로)")
