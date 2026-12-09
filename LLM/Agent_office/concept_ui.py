@@ -546,9 +546,29 @@ def _pick_tts(models) -> str:
                         help="음성을 만들 때 쓸 모델입니다. 요금은 대본 길이로 셈한 추정이고, 실제 청구는 각 회사 사용량 화면에서 확인합니다.")
 
 
-def _made_with(model: str) -> str:
+def _pick_voice(model: str) -> str:
+    """🎙 목소리 고르기 — 고른 모델의 제공처에서 지원하는 여성·남성 목소리 (맨 앞이 기본 추천 목소리)."""
+    choices = listen.voice_choices(model)
+    names = list(choices)
+    if st.session_state.get("listen_tts_voice") not in choices:  # 제공처가 바뀌어 목록에 없는 목소리가 남았을 때
+        st.session_state.pop("listen_tts_voice", None)
+    default = listen.TTS_MODELS[model].voice
+    return st.selectbox(
+        "🎙 목소리",
+        names,
+        index=names.index(default) if default in names else 0,
+        key="listen_tts_voice",
+        format_func=lambda v: f"{v} — {choices[v]}",
+        help="음성을 읽을 목소리입니다. 이미 만든 MP3 의 목소리를 바꾸려면 '🔁 다른 음성 모델·목소리로 다시 만들기'를 눌러 음성만 다시 만드세요.",
+    )
+
+
+def _made_with(model: str, voice: str = "") -> str:
     spec = listen.TTS_MODELS.get(model)
-    return f"{listen.provider_name(model)} {model} ({spec.voice} 목소리)" if spec else model
+    if not spec:
+        return model
+    shown_voice = voice or (listen.OLD_GEMINI_VOICE if spec.provider == "google" else spec.voice)
+    return f"{listen.provider_name(model)} {model} ({shown_voice} 목소리)"
 
 
 def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category: str = "") -> None:
@@ -575,16 +595,18 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
         if mp3_path.exists():
             data = mp3_path.read_bytes()
             st.audio(data, format="audio/mpeg")
+            used_model = (saved.audio_model if saved else "") or listen.OLD_TTS
+            used_voice = saved.audio_voice if saved and saved.audio_model else ""
             st.caption(f"{music.fmt_time(music.audio_duration(mp3_path))} · 대본 {listen.script_chars(saved.script) if saved else '?'}자 · "
-                       f"{_made_with((saved.audio_model if saved else '') or listen.OLD_TTS)} · AI 로 합성한 음성 · "
+                       f"{_made_with(used_model, used_voice)} · AI 로 합성한 음성 · "
                        f"`{mp3_path.parent.relative_to(folder.parent).as_posix()}/` 폴더에 저장 — 앱을 다시 켜도 "
                        + {listen.CATALOG_RUN: "같은 개념을 고르면 여기서", listen.TEXT_RUN: "같은 글을 다시 넣으면 여기서"}.get(rid, "🕘 지난 업무에서")
                        + " 들을 수 있습니다.")
             c1, c2, c3 = st.columns(3)
             c1.download_button("⬇ MP3 받기", data=data, file_name=mp3_path.name, mime="audio/mpeg",
                                key=f"listen_dl_{rid}", use_container_width=True)
-            if c2.button("🔁 다른 음성 모델로 다시 만들기", key=f"listen_revoice_{rid}", use_container_width=True,
-                         help="대본은 그대로 두고 음성만 지웁니다 — 모델을 고른 뒤 '음성 만들기'를 누르면 됩니다."):
+            if c2.button("🔁 다른 음성 모델·목소리로 다시 만들기", key=f"listen_revoice_{rid}", use_container_width=True,
+                         help="대본은 그대로 두고 음성만 지웁니다 — 모델이나 목소리를 고른 뒤 '음성 만들기'를 누르면 됩니다."):
                 mp3_path.unlink(missing_ok=True)
                 st.rerun()
             if c3.button("📝 대본부터 다시 만들기", key=f"listen_reset_{rid}", use_container_width=True):
@@ -595,6 +617,7 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
                 _show_script(saved)
             return
         model = _pick_tts(models)
+        voice = _pick_voice(model)
         if saved is None:
             minutes, usd = listen.estimate(listen.MAX_SCRIPT_CHARS, model)
             st.caption(f"{'적은 글로' if rid == listen.TEXT_RUN else '카탈로그 본문으로'} "
@@ -626,8 +649,8 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
             try:
                 with st.spinner("음성 만드는 중… (조각마다 몇 초씩, 보통 1분 안)"), usage.scope(
                         team_id=run.get("team_id", ""), run_id=rid, purpose="듣기용 MP3 음성"):
-                    listen.make_audio(saved.script, mp3_path, models, model)
-                listen.save_script(json_path, replace(saved, audio_model=model))  # 어느 모델로 만든 음성인지 (화면에 보인다)
+                    listen.make_audio(saved.script, mp3_path, models, model, voice=voice)
+                listen.save_script(json_path, replace(saved, audio_model=model, audio_voice=voice))  # 어느 모델·목소리인지 (화면에 보인다)
             except listen.ListenError as e:
                 error = str(e)
             except Exception as e:  # noqa: BLE001 — 파일 쓰기 등 TTS 밖의 오류도 화면에 이유만
@@ -667,7 +690,8 @@ def catalog_listen(ctx: CatalogContext | None, team_id: str, folder: Path, model
     """
     # Streamlit 은 이번 실행에서 그리지 않은 위젯의 값을 지운다 → 카탈로그 ↔ 적은 글을 오가면 적던 글·말투·고른 개념이 사라진다.
     # 그리기 전에 값을 다시 넣어 두면 지우지 않는다 (Streamlit 문서의 '위젯 정리 막기' 방법 — 1.54~1.66 모두 같음)
-    for key in (f"cl_text_{team_id}", f"cl_target_{team_id}", f"listen_level_{listen.TEXT_RUN}", f"listen_level_{listen.CATALOG_RUN}"):
+    for key in (f"cl_text_{team_id}", f"cl_target_{team_id}", f"listen_level_{listen.TEXT_RUN}", f"listen_level_{listen.CATALOG_RUN}",
+                "listen_tts_model", "listen_tts_voice"):
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
     source = st.radio("무엇으로 만들까요", list(LISTEN_SOURCES), format_func=LISTEN_SOURCES.get, key=f"cl_source_{team_id}",

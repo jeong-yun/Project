@@ -77,8 +77,10 @@ def test_estimate_uses_reading_speed_and_model_price(model):
 
 
 def test_estimate_defaults_to_recommended_model():
-    assert listen.DEFAULT_TTS == GEMINI
-    assert listen.estimate(900) == listen.estimate(900, GEMINI)
+    assert listen.DEFAULT_TTS == GEMINI_LITE
+    assert listen.TTS_MODELS[GEMINI_LITE].voice == "Kore"
+    assert listen.TTS_MODELS[GEMINI].voice == "Kore"
+    assert listen.estimate(900) == listen.estimate(900, GEMINI_LITE)
     assert listen.estimate(900, GEMINI_LITE)[1] < listen.estimate(900, GEMINI)[1]
 
 
@@ -99,10 +101,20 @@ def test_next_price_shows_upcoming_price_change():
 
 
 def test_tts_choices_put_default_first_and_hide_shut_down_models():
-    assert listen.tts_choices("2026-11-23")[0] == listen.DEFAULT_TTS
-    assert set(listen.tts_choices("2026-11-23")) == {GEMINI, GEMINI_LITE, OPENAI_OLD}
+    assert listen.tts_choices("2026-11-23")[0] == listen.DEFAULT_TTS == GEMINI_LITE
+    assert set(listen.tts_choices("2026-11-23")) == {GEMINI_LITE, GEMINI, OPENAI_OLD}
     assert OPENAI_OLD in listen.tts_choices("2027-01-05")
-    assert listen.tts_choices("2027-01-06") == [GEMINI, GEMINI_LITE]  # 종료일부터 고르기 목록에서 빠진다
+    assert listen.tts_choices("2027-01-06") == [GEMINI_LITE, GEMINI]  # 종료일부터 고르기 목록에서 빠진다
+
+
+def test_voice_choices_include_female_and_male_voices_and_resolve_unknown():
+    voices = listen.voice_choices(GEMINI_LITE)
+    assert list(voices)[0] == "Kore" and "여성" in voices["Kore"]
+    assert {"Kore", "Aoede", "Zephyr", "Leda", "Charon"} <= set(voices)
+    assert "남성" in voices["Charon"]
+    assert listen.resolve_voice(GEMINI_LITE, "Aoede") == "Aoede"
+    assert listen.resolve_voice(GEMINI_LITE, "") == "Kore"
+    assert listen.resolve_voice(GEMINI_LITE, "marin") == "Kore"  # 다른 제공처 목소리 이름이면 기본 목소리로
 
 
 # ─── 문장 경계로 나누기 ───────────────────────────────────────────────
@@ -266,6 +278,8 @@ def test_gemini_request_sends_text_verbatim_and_returns_wav(monkeypatch, model):
     assert sent["response_format"]["type"] == "audio"
     audio, sr = listen._decode(data)  # 받은 WAV 를 지금 이어 붙이기 코드가 그대로 읽는다
     assert sr == 24000 and audio.shape[0] == 1
+    REAL_TTS("다른 목소리로 읽기.", "test-key", model, voice="Aoede")
+    assert FakeGenai.sent["generation_config"]["speech_config"] == [{"voice": "Aoede"}]
 
 
 def test_gemini_request_without_audio_raises(monkeypatch):
@@ -294,12 +308,14 @@ def test_script_is_saved_and_reused_without_model_call(use_script, models, tmp_p
 
 def test_audio_model_is_saved_with_script(tmp_path):
     path = tmp_path / "s.json"
-    listen.save_script(path, listen.ScriptResult(GOOD, [], 1, audio_model=GEMINI_LITE))
-    assert listen.load_script(path).audio_model == GEMINI_LITE
+    listen.save_script(path, listen.ScriptResult(GOOD, [], 1, audio_model=GEMINI_LITE, audio_voice="Aoede"))
+    loaded = listen.load_script(path)
+    assert loaded.audio_model == GEMINI_LITE and loaded.audio_voice == "Aoede"
     old = json.loads(path.read_text(encoding="utf-8"))
-    del old["audio_model"]  # 모델을 고르기 전에 만든 파일
+    del old["audio_model"]  # 모델·목소리를 고르기 전에 만든 파일
+    del old["audio_voice"]
     path.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
-    assert listen.load_script(path).audio_model == ""
+    assert listen.load_script(path).audio_model == "" and listen.load_script(path).audio_voice == ""
 
 
 def test_paths_change_when_entry_changes(tmp_path):
@@ -394,9 +410,11 @@ def test_panel_before_script_shows_estimate_and_button(tmp_path):
     assert any("듣기용 MP3 만들기" in b.label for b in at.button)
     assert any("추정" in c.value for c in at.caption)
     box = next(s for s in at.selectbox if "음성 모델" in s.label)
-    assert box.value == listen.DEFAULT_TTS  # 처음에는 추천 모델
+    assert box.value == listen.DEFAULT_TTS == GEMINI_LITE  # 처음에는 추천 모델(Flash-Lite)
     assert any("키 없음" in o for o in box.options)  # 테스트에는 키가 없다 — 고를 수는 있지만 무엇이 필요한지 보인다
     assert all("토큰" not in o for o in box.options)  # 내부 용어 없이
+    vbox = next(s for s in at.selectbox if "목소리" in s.label)
+    assert vbox.value == "Kore" and any("여성" in o for o in vbox.options) and any("남성" in o for o in vbox.options)
 
 
 def test_panel_uses_chosen_model_and_can_remake_voice_only(fake_tts, use_script, tmp_path):
@@ -405,21 +423,36 @@ def test_panel_uses_chosen_model_and_can_remake_voice_only(fake_tts, use_script,
     s = use_script(Script(ListenScript=GOOD))
     at = AppTest.from_function(_panel, kwargs={"entry": ENTRY, "folder": tmp_path, "saved": []}, default_timeout=30).run()
     next(s for s in at.selectbox if "음성 모델" in s.label).set_value(GEMINI_LITE).run()
+    next(s for s in at.selectbox if "목소리" in s.label).set_value("Aoede").run()
     next(b for b in at.button if "듣기용 MP3 만들기" in b.label).click().run()
     next(b for b in at.button if "음성 만들기" in b.label).click().run()
     assert not at.exception, at.exception
-    assert set(fake_tts.models) == {GEMINI_LITE}
-    assert any(GEMINI_LITE in c.value for c in at.caption)  # 어느 모델로 만든 음성인지 보인다
+    assert set(fake_tts.models) == {GEMINI_LITE} and set(fake_tts.voices) == {"Aoede"}
+    assert any(GEMINI_LITE in c.value and "Aoede" in c.value for c in at.caption)  # 어느 모델·목소리로 만든 음성인지 보인다
     # 화면의 대본 말투는 기본 '쉽게' — 그 이름(끝에 _쉽게)으로 저장된다
     json_path, mp3_path = (listen.level_path(p, listen.DEFAULT_LEVEL) for p in listen.paths(tmp_path, "run12345678", ENTRY))
     assert listen.load_script(json_path).audio_model == GEMINI_LITE
-    next(b for b in at.button if "다른 음성 모델로" in b.label).click().run()  # 대본은 두고 음성만 지운다
+    assert listen.load_script(json_path).audio_voice == "Aoede"
+    next(b for b in at.button if "다른 음성 모델" in b.label).click().run()  # 대본은 두고 음성만 지운다
     assert not mp3_path.exists() and json_path.exists() and len(s.calls) == 1
     next(s for s in at.selectbox if "음성 모델" in s.label).set_value(GEMINI).run()
+    next(s for s in at.selectbox if "목소리" in s.label).set_value("Charon").run()
     next(b for b in at.button if "음성 만들기" in b.label).click().run()
     assert not at.exception, at.exception
-    assert fake_tts.models[-1] == GEMINI and len(s.calls) == 1  # 대본을 다시 쓰지 않았다
-    assert any(GEMINI in c.value and GEMINI_LITE not in c.value for c in at.caption if "목소리" in c.value)
+    assert fake_tts.models[-1] == GEMINI and fake_tts.voices[-1] == "Charon" and len(s.calls) == 1  # 대본을 다시 쓰지 않았다
+    assert any(GEMINI in c.value and "Charon" in c.value and GEMINI_LITE not in c.value for c in at.caption if "목소리" in c.value)
+
+
+def test_panel_shows_old_charon_voice_for_legacy_gemini_files(fake_tts, use_script, tmp_path):
+    """목소리 선택 기능이 생기기 전에 만든 Gemini 파일(audio_voice 빈 값)은 당시 목소리(Charon)로 표시한다."""
+    from streamlit.testing.v1 import AppTest
+
+    json_path, mp3_path = (listen.level_path(p, listen.DEFAULT_LEVEL) for p in listen.paths(tmp_path, "run12345678", ENTRY))
+    listen.save_script(json_path, listen.ScriptResult(GOOD, [], 1, audio_model=GEMINI))
+    _write(mp3_path, silent_mp3(1.0))
+    at = AppTest.from_function(_panel, kwargs={"entry": ENTRY, "folder": tmp_path, "saved": []}, default_timeout=30).run()
+    assert not at.exception, at.exception
+    assert any("Charon" in c.value and GEMINI in c.value for c in at.caption)
 
 
 def test_panel_makes_audio_on_click_only(fake_tts, use_script, tmp_path):

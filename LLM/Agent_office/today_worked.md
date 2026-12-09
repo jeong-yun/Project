@@ -3013,6 +3013,21 @@
 - 확인 못 한 것: 진짜 모델로 만든 교훈으로는 눌러 보지 않았다 (실제 업무 화면 전체가 아니라 그 부분만 띄워 봄).
 - 다음 할 일: 써 보고 부족하면 승인제('승인한 것만 켜기')나 '고른 것만 공개'를 다시 검토.
 
+## 2026-12-07
+
+**🎧 듣기용 MP3 — Gemini 3.8 TTS 실측 비교 · 기본 모델을 Flash-Lite 로 · 여성/남성 목소리 선택 (`core/listen.py`, `concept_ui.py`)**
+- 배경: OpenAI `gpt-4o-mini-tts` 종료(2027-01-06)와 Gemini TTS 가격 인상(2027-01-01)을 앞두고 실제 앱 화면에서 HBF 개념 글(214자 → 쉽게 대본 공백 제외 710자 · 4절, `gemini-3.5-flash` 1회 호출로 코드 검사 경고 0건 통과)로 `gemini-3.8-flash-tts` 와 `gemini-3.8-flash-lite-tts` 를 나란히 실측·청취했다. 두 모델의 한국어·영문 약어(`HBF`·`LLM`·`HBM`)·수사(`10배` → '열 배') 발음 품질이 대등하고 Flash-Lite 가 약 35% 저렴해 기본 모델을 Flash-Lite 로 바꾸고, 화면에서 여성·남성 목소리도 고를 수 있게 했다.
+- 작업:
+  - `core/listen.py`: 기본 모델 `DEFAULT_TTS = "gemini-3.8-flash-lite-tts"`, Gemini 기본 목소리를 추천 여성 목소리 `Kore` 로 변경. 제공처별 목소리 목록 `TTS_VOICES`(Google: 여성 `Kore`·`Aoede`·`Zephyr`·`Leda`, 남성 `Charon` / OpenAI: 여성 `marin`·`coral`·`nova`, 남성 `cedar`), `voice_choices`, `resolve_voice` 추가. `tts_request`·`make_audio` 가 고른 목소리를 받고, `ScriptResult`(`audio_voice`)·대본 `.json` 에 만든 목소리를 함께 저장한다.
+  - `concept_ui.py`: `🔊 음성 모델` 아래 `🎙 목소리` 선택 상자 추가, 다시 만들기 단추를 `'🔁 다른 음성 모델·목소리로 다시 만들기'` 로 변경, `catalog_listen` 탭 전환 시 고른 모델·목소리 값 유지. 목소리 선택 기능이 생기기 전에 만든 Gemini 파일(`audio_voice` 빈 값)은 당시 목소리(`Charon`)로 그대로 표시한다.
+- 기술: 기본 목소리일 때는 예전 3인자 `tts_request(text, api_key, model)` 호출 모양을 유지해 기존 모의 패치와 하위 호환, 제공처가 바뀌어 목록에 없는 목소리가 남으면 모델 기본 목소리로 자동 보정.
+- 테스트: 실패하는 테스트 먼저 확인(8건 실패) → 구현 후 `test_listen.py`·`test_listen_easy.py` 83건 통과 → Agent Office 전체 **1,669 통과**(11분 24초, 실패 0, 건너뜀 1).
+- 성과:
+  - 실측 수치(같은 710자 쉽게 대본, `Charon` 기준): `gemini-3.8-flash-tts` **144.98초(2:25, 293.8자/분)** · 가격표 추정 `$0.0326` vs `gemini-3.8-flash-lite-tts` **140.06초(2:20, 304.2자/분)** · 추정 `$0.0211`(−35%). 추정 상수로 두었던 `CHARS_PER_MIN = 300`(예상 2.4분)이 두 모델 실측 평균(299.0자/분)과 일치함을 확인.
+  - 화면에서 대본을 다시 쓰지 않고 여성(`Kore`·`Aoede`·`Zephyr`·`Leda`)·남성(`Charon`) 목소리만 바꿔 MP3 를 다시 만들 수 있다.
+- 확인 못 한 것: 새로 넣은 여성 목소리(`Kore`·`Aoede`·`Zephyr`·`Leda`)의 실제 합성 소리 청취(요금/API 호출 — 이번 변경 뒤에는 가짜 모델·가짜 TTS 로만 확인).
+- 다음 할 일: 원할 때 `Kore`·`Aoede` 실제 목소리 샘플 1회 청취 확인, ⚡ 빠른 답 vs 팀 전체 실제 시간 측정, `checkpoints.db` 용량 정리 검토.
+
 ## 누적 요약
 
 - **핵심 역량 키워드**: Multi-Agent System(Supervisor 패턴), LangGraph(Human-in-the-loop·interrupt·체크포인트), LangChain, LLM-as-a-Judge(심각도 등급·Best-of-N), Self-Correction, 평가 하네스(PRM/ORM), RLVR 응용 결정론적 검증, Multi-LLM Orchestration(OpenAI · Anthropic · Google · Upstage · 무료 모델 FreeLLMAPI · Claude 구독 CLI), 계층형 모델 거버넌스(팀원별 모델 선택·상하 관계 상한·대안 상한), 장애 대응(재시도·폴백·쿨다운), 동시성(의존성 스케줄링·provider 세마포어), 멀티모달(비전·오디오 이해), 생성 오디오(Gemini Lyria) + DSP 후처리(pedalboard·LUFS), CAD/BIM(shapely·ezdxf·trimesh·IFC), 제약 최적화(OR-Tools CP-SAT), Prompt Engineering(Desired State·CoT·Few-shot), Streamlit, Git 자동화, LLM 비용 관측(토큰·추정 비용·키별 집계), 설정 기반(Config-driven) 설계, pytest 모의 모델 테스트

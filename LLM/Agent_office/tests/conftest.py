@@ -80,7 +80,7 @@ def no_real_tts(monkeypatch):
 
     reached: list[str] = []
 
-    def blocked(text, api_key, model):
+    def blocked(text, api_key, model, voice=""):
         reached.append(text[:20])
         raise RuntimeError(f"{BLOCKED_TTS} — fake_tts 준비물을 쓰세요")
 
@@ -92,25 +92,27 @@ def no_real_tts(monkeypatch):
 
 
 class TtsCalls(list):
-    """가짜 TTS 가 받은 글 목록 (호출 순서). .models 에 모델 이름이 같은 순서로 쌓인다."""
+    """가짜 TTS 가 받은 글 목록 (호출 순서). .models 에 모델 이름, .voices 에 목소리 이름이 같은 순서로 쌓인다."""
 
     def __init__(self):
         super().__init__()
         self.models: list[str] = []
+        self.voices: list[str] = []
 
 
 @pytest.fixture
 def fake_tts(monkeypatch, set_keys, no_real_tts):
     """TTS 를 짧은 무음(0.3초 — Google 모델은 WAV, OpenAI 는 MP3, 실제 답 모양대로)을 돌려주는 가짜로 바꾸고
-    가짜 Google·OpenAI 키를 넣는다. 반환값 = 받은 글 목록 (TtsCalls — .models 는 모델 이름)."""
+    가짜 Google·OpenAI 키를 넣는다. 반환값 = 받은 글 목록 (TtsCalls — .models 는 모델 이름, .voices 는 목소리 이름)."""
     from core import listen
     from tests.fakes import silent_mp3, silent_wav
 
     calls = TtsCalls()
 
-    def fake(text, api_key, model):
+    def fake(text, api_key, model, voice=""):
         calls.append(text)
         calls.models.append(model)
+        calls.voices.append(voice or listen.TTS_MODELS[model].voice)
         return silent_wav() if listen.TTS_MODELS[model].provider == "google" else silent_mp3()
 
     set_keys("google", "openai")

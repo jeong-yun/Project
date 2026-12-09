@@ -9,10 +9,10 @@ CATALOG_RUN · TEXT_RUN).
               쉽게 대본·음성은 이름 끝에 '_쉽게'를 붙여 따로 저장한다 (level_path — 말투를 고르기 전에 만든 파일은 모두 보통)
   2) 코드 검사 : check_script — 길이 상한, 본문에 없는 숫자(커리어부 사실 검사 core/career 를 그대로), 본문에 없는 영문 용어.
               걸리면 걸린 점을 알려 주고 한 번만 다시 쓰게 하고(호출 최대 2번), 그래도 남으면 화면에 경고로 보인다.
-  3) 음성   : 화면에서 고른 TTS_MODELS 의 모델(기본 DEFAULT_TTS)로 절마다 문장 경계로 TTS_CHUNK_CHARS 자 이하로 나눠 보내고
+  3) 음성   : 화면에서 고른 TTS_MODELS 의 모델(기본 DEFAULT_TTS)과 TTS_VOICES 의 목소리로 절마다 문장 경계로 TTS_CHUNK_CHARS 자 이하로 나눠 보내고
               → pedalboard(내장 LAME, ffmpeg 불필요)로 이어 붙여 MP3 하나 (Gemini 는 WAV, OpenAI 는 MP3 로 받는다 — 읽는 코드는 같다)
               (절 사이 SECTION_PAUSE_SEC, 같은 절 조각 사이 CHUNK_PAUSE_SEC 쉼). 모두 받은 뒤에 파일을 쓴다 — 실패하면 파일이 없다.
-              어느 모델로 만들었는지는 대본 .json 의 audio_model 에 남긴다 (화면에 보인다).
+              어느 모델·목소리로 만들었는지는 대본 .json 의 audio_model · audio_voice 에 남긴다 (화면에 보인다).
   4) 기록   : 대본 호출은 llm_factory → ⏱ 호출 모니터(종류 'listen'), TTS 는 조각마다 호출 모니터(글자 수·걸린 시간)와
               usage.record(🏠 사용량 — 토큰은 글자 수·길이로 추정)에 남긴다.
   5) 저장   : results/<팀>/<범주>/듣기_<제목>_<업무 번호 8자>_<본문 지문>.json(대본) · .mp3 — 다시 그릴 때·앱을 다시 켤 때 재사용.
@@ -72,22 +72,39 @@ class TtsModel:
 
 
 # 위 설명의 공식 문서 값. 순서 = 고르기 상자 순서 (맨 앞이 기본).
-# Gemini 목소리 Charon = 공식 목록의 'Informative'(설명형) — 강의 낭독에 맞춰 고름, 실제 소리는 아직 들어 보지 않음
+# 2026-12-07 실측: Flash 와 Flash-Lite 의 한국어·영문 약어 낭독 품질이 대등하고 약 35% 저렴해 Flash-Lite 를 기본으로,
+# 기본 목소리는 강의 전달력이 또렷한 여성 목소리 Kore 로 두고 화면에서 여성·남성 목소리를 고를 수 있게 함.
 TTS_MODELS = {
-    "gemini-3.8-flash-tts": TtsModel("google", "Charon", 25, "Google · 추천 — 긴 낭독·어려운 발음에 강함"),
-    "gemini-3.8-flash-lite-tts": TtsModel("google", "Charon", 25, "Google · 더 싸고 빠름"),
+    "gemini-3.8-flash-lite-tts": TtsModel("google", "Kore", 25, "Google · 추천 — 가성비·빠른 낭독"),
+    "gemini-3.8-flash-tts": TtsModel("google", "Kore", 25, "Google · 긴 낭독·어려운 발음에 강함"),
     # 초당 토큰 ≈ 21 = 분당 약 $0.015(추정)를 출력 가격 $12 로 나눈 값
     "gpt-4o-mini-tts": TtsModel("openai", "marin", 0.015 / 60 / (12 / 1_000_000), "OpenAI · 지금까지 쓰던 모델", shutdown="2027-01-06"),
 }
-DEFAULT_TTS = "gemini-3.8-flash-tts"
+DEFAULT_TTS = "gemini-3.8-flash-lite-tts"
 OLD_TTS = "gpt-4o-mini-tts"  # 모델을 고르기 전(2026-11-23 전)에 만든 MP3 는 모두 이 모델로 만들었다 (대본 .json 에 audio_model 이 없음)
+OLD_GEMINI_VOICE = "Charon"  # 목소리 고르기 전(2026-12-07 전)에 Gemini 로 만든 MP3 의 목소리 (대본 .json 에 audio_voice 가 없음)
+TTS_VOICES: dict[str, dict[str, str]] = {
+    "google": {
+        "Kore": "여성 · 차분하고 또렷한 강의 톤 (추천)",
+        "Aoede": "여성 · 부드럽고 따뜻한 이야기 톤",
+        "Zephyr": "여성 · 밝고 맑은 톤",
+        "Leda": "여성 · 젊고 경쾌한 톤",
+        "Charon": "남성 · 차분한 중저음 설명 톤",
+    },
+    "openai": {
+        "marin": "여성 · 자연스러운 낭독 톤 (추천)",
+        "coral": "여성 · 밝고 친근한 톤",
+        "nova": "여성 · 또렷한 안내 톤",
+        "cedar": "남성 · 차분한 낭독 톤",
+    },
+}
 TTS_INSTRUCTIONS = "한국어 IT 강의를 하듯 차분하고 또렷하게, 보통 빠르기로 읽는다. 영문 약어는 알파벳 그대로 읽는다."  # OpenAI 말투 지시
-GEMINI_STYLE = "calm, clear lecture tone, moderate pace"  # Gemini 말투 (공식 안내: 짧게, 대본과 따로) — 실제 소리로 아직 확인 안 함
+GEMINI_STYLE = "calm, clear lecture tone, moderate pace"  # Gemini 말투 (공식 안내: 짧게, 대본과 따로 — 2026-12-07 실측 확인)
 TTS_CHUNK_CHARS = 1000  # 한 번에 보낼 글자 수 — 가장 작은 공식 한도(OpenAI 2,000 토큰·4,096 자)보다 넉넉히 (한국어는 글자당 토큰이 많다)
 TTS_TIMEOUT_SEC = 120
 MAX_SCRIPT_CHARS = 1500  # 대본 상한 (공백 제외) ≈ 5분
 MIN_SCRIPT_CHARS = 900  # 목표 하한 (≈ 3분) — 프롬프트에만 쓴다 (본문이 짧으면 짧아도 된다)
-CHARS_PER_MIN = 300  # 한국어 낭독 속도(공백 제외 글자/분) — 추정, 아직 실측 안 함 (만든 뒤에는 실제 길이를 보여 준다)
+CHARS_PER_MIN = 300  # 한국어 낭독 속도(공백 제외 글자/분 — 2026-12-07 실측: Flash 293.8 · Flash-Lite 304.2자/분)
 SECTION_PAUSE_SEC = 0.8
 CHUNK_PAUSE_SEC = 0.25
 WHO = "🎧 듣기용 대본"
@@ -113,6 +130,7 @@ class ScriptResult:
     warnings: list[str]  # 다시 쓴 뒤에도 남은 코드 검사 문제
     calls: int  # 대본 모델 호출 수 (1 또는 2)
     audio_model: str = ""  # 이 대본으로 만든 음성의 TTS 모델 (아직 없거나 고르기 전에 만든 파일이면 "")
+    audio_voice: str = ""  # 이 대본으로 만든 음성의 목소리 이름 (아직 없거나 목소리 고르기 전에 만든 파일이면 "")
 
 
 @dataclass
@@ -122,6 +140,7 @@ class AudioResult:
     chunks: int  # TTS 호출 수
     chars: int  # TTS 로 보낸 글자 수 (공백 포함)
     model: str = DEFAULT_TTS
+    voice: str = ""
 
 
 # ─── 대본 ─────────────────────────────────────────────────────────────
@@ -162,6 +181,17 @@ def tts_choices(today: str | None = None) -> list[str]:
 
 def provider_name(model: str) -> str:
     return {"google": "Google", "openai": "OpenAI"}[TTS_MODELS[model].provider]
+
+
+def voice_choices(model: str) -> dict[str, str]:
+    """그 모델의 제공처에서 고를 수 있는 목소리 {이름: 한국어 설명} — 맨 앞이 기본 목소리."""
+    return dict(TTS_VOICES[TTS_MODELS[model].provider])
+
+
+def resolve_voice(model: str, voice: str = "") -> str:
+    """고른 목소리가 이 모델의 제공처 목록에 있으면 그대로, 없거나 비었으면 모델 기본 목소리를 돌려준다."""
+    choices = TTS_VOICES[TTS_MODELS[model].provider]
+    return voice if voice in choices else TTS_MODELS[model].voice
 
 
 TERM = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[-+.#][A-Za-z0-9]+)*")
@@ -282,9 +312,10 @@ def split_text(text: str, limit: int | None = None) -> list[str]:
     return parts
 
 
-def tts_request(text: str, api_key: str, model: str) -> bytes:
-    """고른 모델로 TTS 한 번 → 음성 바이트 (Gemini WAV · OpenAI MP3). 테스트는 tests/conftest.py 가 막고 fake_tts 로 바꾼다."""
+def tts_request(text: str, api_key: str, model: str, voice: str = "") -> bytes:
+    """고른 모델·목소리로 TTS 한 번 → 음성 바이트 (Gemini WAV · OpenAI MP3). 테스트는 tests/conftest.py 가 막고 fake_tts 로 바꾼다."""
     spec = TTS_MODELS[model]
+    chosen_voice = resolve_voice(model, voice)
     if spec.provider == "google":
         from google import genai
         from google.genai import types
@@ -296,7 +327,7 @@ def tts_request(text: str, api_key: str, model: str) -> bytes:
             input=[{"type": "user_input", "content": [{"type": "text", "text": text, "annotations": [
                 {"type": "speech_metadata", "style": GEMINI_STYLE}]}]}],
             response_format={"type": "audio"},
-            generation_config={"speech_config": [{"voice": spec.voice}]},
+            generation_config={"speech_config": [{"voice": chosen_voice}]},
         )
         audio = interaction.output_audio
         if audio is None or not audio.data:
@@ -305,7 +336,7 @@ def tts_request(text: str, api_key: str, model: str) -> bytes:
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, timeout=TTS_TIMEOUT_SEC, max_retries=2)  # 429·5xx 는 SDK 가 두 번 더 해 본다
-    response = client.audio.speech.create(model=model, voice=spec.voice, input=text, instructions=TTS_INSTRUCTIONS,
+    response = client.audio.speech.create(model=model, voice=chosen_voice, input=text, instructions=TTS_INSTRUCTIONS,
                                           response_format="mp3")
     return response.content
 
@@ -341,7 +372,7 @@ def _decode(data: bytes) -> tuple[np.ndarray, int]:
         return audio.mean(axis=0, keepdims=True).astype(np.float32), int(f.samplerate)
 
 
-def _speak(text: str, api_key: str, model: str) -> tuple[np.ndarray, int]:
+def _speak(text: str, api_key: str, model: str, voice: str = "") -> tuple[np.ndarray, int]:
     """TTS 한 번 — ⏱ 호출 모니터·🏠 사용량에 남긴다. 실패하면 쉬운 이유로 ListenError."""
     spec = TTS_MODELS[model]
     with call_monitor.purpose("listen"):
@@ -349,7 +380,8 @@ def _speak(text: str, api_key: str, model: str) -> tuple[np.ndarray, int]:
     rec.running()
     rec.chars = len(text)
     try:
-        audio, sr = _decode(tts_request(text, api_key, model))
+        raw = tts_request(text, api_key, model, voice) if voice else tts_request(text, api_key, model)
+        audio, sr = _decode(raw)
     except Exception as e:  # noqa: BLE001 — SDK 예외가 제각각
         rec.fail(e)
         raise ListenError(friendly_error(e, model)) from e
@@ -361,12 +393,15 @@ def _speak(text: str, api_key: str, model: str) -> tuple[np.ndarray, int]:
     return audio, sr
 
 
-def make_audio(script: ListenScript, out_path: Path, models: ModelsConfig, model: str = DEFAULT_TTS) -> AudioResult:
-    """대본 → 고른 모델로 TTS(문장 경계로 나눔) → 쉼을 넣어 이어 붙인 MP3 하나."""
+def make_audio(script: ListenScript, out_path: Path, models: ModelsConfig, model: str = DEFAULT_TTS,
+               voice: str = "") -> AudioResult:
+    """대본 → 고른 모델·목소리로 TTS(문장 경계로 나눔) → 쉼을 넣어 이어 붙인 MP3 하나."""
     from core.audio_edit import save_audio
     from core.music import audio_duration
 
     provider = TTS_MODELS[model].provider
+    chosen_voice = resolve_voice(model, voice)
+    custom_voice = chosen_voice if chosen_voice != TTS_MODELS[model].voice else ""
     if not llm_factory.is_available(provider, models):
         env = models.providers.get(provider, f"{provider.upper()}_API_KEY")
         raise ListenError(f"{provider_name(model)} 를 쓸 수 없어 음성을 만들지 못했습니다 ({llm_factory.unavailable_reason(provider, models)}). "
@@ -377,7 +412,7 @@ def make_audio(script: ListenScript, out_path: Path, models: ModelsConfig, model
     rate, chunks, chars = 0, 0, 0
     for i, section in enumerate(s for s in script.sections if s.text.strip()):
         for j, text in enumerate(split_text(section.text)):
-            audio, sr = _speak(text, api_key, model)
+            audio, sr = _speak(text, api_key, model, custom_voice)
             if rate and sr != rate:
                 raise ListenError(f"음성 조각의 샘플레이트가 서로 다릅니다 ({rate} · {sr}). 다시 눌러 주세요.")
             rate = sr
@@ -389,7 +424,7 @@ def make_audio(script: ListenScript, out_path: Path, models: ModelsConfig, model
     if not pieces:
         raise ListenError("읽을 대본이 없습니다. '대본부터 다시 만들기'를 눌러 주세요.")
     save_audio(out_path, np.concatenate(pieces, axis=1), rate)
-    return AudioResult(out_path, audio_duration(out_path), chunks, chars, model)
+    return AudioResult(out_path, audio_duration(out_path), chunks, chars, model, chosen_voice)
 
 
 # ─── 저장·재사용 ──────────────────────────────────────────────────────
@@ -422,7 +457,8 @@ def paths(folder: Path, run_id: str, entry: str, category: str | None = "") -> t
 def save_script(path: Path, result: ScriptResult) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"sections": [s.model_dump() for s in result.script.sections], "warnings": result.warnings, "calls": result.calls,
-            "chars": script_chars(result.script), "created": time.strftime("%Y-%m-%d %H:%M"), "audio_model": result.audio_model}
+            "chars": script_chars(result.script), "created": time.strftime("%Y-%m-%d %H:%M"),
+            "audio_model": result.audio_model, "audio_voice": result.audio_voice}
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -431,7 +467,7 @@ def load_script(path: Path) -> ScriptResult | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return ScriptResult(ListenScript(sections=data["sections"]), list(data.get("warnings") or []), int(data.get("calls") or 0),
-                            str(data.get("audio_model") or ""))
+                            str(data.get("audio_model") or ""), str(data.get("audio_voice") or ""))
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
