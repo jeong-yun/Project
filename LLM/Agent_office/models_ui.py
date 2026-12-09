@@ -218,7 +218,7 @@ def _custom_form(ctx: Ctx, where: str) -> None:
     test_key = f"custom_test_{where}"
     with_vision = st.checkbox("🖼 사진 읽기도 시험 (작은 그림 1장, 호출 1번 더)", key=f"custom_vision_{where}",
                               help="글자 하나가 든 작은 그림을 보내 맞히는지 봅니다. 결과는 사진을 읽는 일의 선택지에 반영됩니다.")
-    if b1.button("🧪 연결 시험", key=f"custom_test_btn_{where}", disabled=not name, use_container_width=True):
+    if b1.button("🧪 연결 시험", key=f"custom_test_btn_{where}", disabled=not name, width="stretch"):
         with st.spinner(f"{name} 에 짧게 물어보는 중…"):
             result = model_catalog.connection_test(provider, name, ctx.models)
             probe = model_caps.vision_probe(provider, name, ctx.models) if with_vision and result.text_ok else None
@@ -235,7 +235,7 @@ def _custom_form(ctx: Ctx, where: str) -> None:
             st.session_state.pop(f"custom_{field}_{where}", None)
         _note(where, f"✍️ {name} 를 추가했습니다 — '🎛 팀원 모델 선택'에서 고를 수 있습니다.")
 
-    b2.button("💾 추가", key=f"custom_add_{where}", disabled=not name, use_container_width=True, type="primary", on_click=add)
+    b2.button("💾 추가", key=f"custom_add_{where}", disabled=not name, width="stretch", type="primary", on_click=add)
     tested = st.session_state.get(test_key)
     if tested and tested[0] == key:
         result: model_catalog.TestResult = tested[1]
@@ -299,7 +299,7 @@ def _caps_panel(ctx: Ctx, where: str) -> None:
                  format_func=lambda v: {"": "🤖 자동 판단", "yes": "된다", "no": "안 된다"}[v])
     provider, model = member_models.split_key(pick)
     probe_key = f"caps_probe_{where}"
-    if c2.button("🧪 사진 시험", key=f"caps_probe_btn_{where}", use_container_width=True,
+    if c2.button("🧪 사진 시험", key=f"caps_probe_btn_{where}", width="stretch",
                  help="글자 하나가 든 작은 그림(약 1KB)을 보내 맞히는지 봅니다. 호출 1번 (사용량에 '사진 시험'으로 기록)."):
         with st.spinner(f"{model} 에 작은 그림을 보내는 중…"):
             st.session_state[probe_key] = (pick, model_caps.vision_probe(provider, model, ctx.models, ctx.data_dir))

@@ -302,7 +302,8 @@ def _genai_client(timeout_sec: float = LYRIA_TIMEOUT_SEC):
     from google import genai
     from google.genai import types
 
-    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(timeout_sec * 1000)))
+    # google-genai 3.x 는 기본 API 버전이 v1 이므로 Lyria(interactions.create) 가 동작하도록 v1beta 를 명시한다 (core/listen.py 와 동일)
+    return genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta", timeout=int(timeout_sec * 1000)))
 
 
 def call_lyria(model: str, prompt: str) -> LyriaOutput:

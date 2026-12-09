@@ -126,9 +126,9 @@ def projects_section(ctx: education_ui.Ctx, course: learning.Course) -> None:
             if last.get("next"):
                 st.caption(f"📌 지난 점검 ({str(last.get('at', ''))[:10]}): 다음 할 일 — " + " / ".join(last["next"][:3]))
             b1, b2 = st.columns([3, 1])
-            b1.button("📌 이 프로젝트 진행 점검 맡기기", key=_key(course, pid, "check"), use_container_width=True,
+            b1.button("📌 이 프로젝트 진행 점검 맡기기", key=_key(course, pid, "check"), width="stretch",
                       on_click=_check_task, args=(ctx, course.id, pid))
-            with b2.popover("🗑 지우기", use_container_width=True):
+            with b2.popover("🗑 지우기", width="stretch"):
                 st.caption("이 프로젝트와 마일스톤 기록이 지워집니다.")
                 st.button("지우기", key=_key(course, pid, "del"), type="primary", on_click=_remove, args=(ctx, course.id, pid))
 
@@ -217,9 +217,9 @@ def jd_section(ctx: education_ui.Ctx, course: learning.Course) -> None:
                          help="글 파일만 읽습니다. 그림·스캔 JD 는 커리어부 '🎯 업무(JD) 추천'의 확인 단계(비전 모델)를 쓰세요.")
         st.button("📥 읽고 과목에 남기기", key=_key(course, "jd_save"), on_click=_save_jds, args=(ctx, course.id, tk, fk))
     c1, c2 = st.columns(2)
-    c1.button("🎯 JD 방향 추천 맡기기", key=_key(course, "jd_task"), use_container_width=True,
+    c1.button("🎯 JD 방향 추천 맡기기", key=_key(course, "jd_task"), width="stretch",
               on_click=education_ui.pick_course, args=(ctx, course.id, TEAM_ID, "jd_match"))
-    c2.button("👔 커리어부 JD 추천으로 가져가기", key=_key(course, "to_career"), use_container_width=True,
+    c2.button("👔 커리어부 JD 추천으로 가져가기", key=_key(course, "to_career"), width="stretch",
               disabled=CAREER_TEAM not in ctx.teams_by_id, on_click=to_career, args=(ctx, course.id),
               help="커리어부 '🎯 업무(JD) 추천' 양식을 열고 최근 JD(최대 3개)·희망 방향·학습 기록 요약을 채웁니다. "
                    "그곳에서 경력 요약 문서를 함께 올리면 정식 적합도 점수(코드 계산)를 받습니다.")

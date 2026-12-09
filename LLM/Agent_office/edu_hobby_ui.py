@@ -38,7 +38,7 @@ def _waiting(run: dict) -> bool:
 
 
 def _table(rows: list[dict], **kw) -> None:
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True, **kw)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", **kw)
 
 
 def _problems_box(problems: list[str], warnings: list[str], what: str) -> None:
@@ -155,7 +155,7 @@ def _editor(ctx: Ctx, course: learning.Course, key: str, rows: list[dict], front
     """'외움'만 고칠 수 있는 표. 키에 과목 저장 시각·검색어를 넣어 저장할 때마다 새 표로 (줄 순서가 어긋나지 않게)."""
     editor_key = f"hb_{key}_ed_{course.id}_{zlib.crc32((salt + course.updated_at).encode()):x}"
     df = pd.DataFrame(rows)
-    st.data_editor(df, key=editor_key, hide_index=True, use_container_width=True,
+    st.data_editor(df, key=editor_key, hide_index=True, width="stretch",
                    disabled=[c for c in df.columns if c != "외움"],
                    column_config={"외움": st.column_config.CheckboxColumn("외움", help="외운 것은 체크 — 복습에서 빠집니다 (30일 지나면 한 번 다시)")},
                    on_change=_set_known, args=(ctx, course.id, key, fronts, editor_key))
@@ -178,10 +178,10 @@ def vocab_section(ctx: Ctx, course: learning.Course) -> None:
         st.caption("찾는 단어가 없습니다.")
     d1, d2 = st.columns(2)
     d1.download_button("⬇ CSV (Anki 가져오기용)", data=hobby.vocab_csv(items).encode("utf-8"), file_name=f"vocab_{course.id}.csv",
-                       mime="text/csv", key=f"hb_vcsv_{course.id}", use_container_width=True,
+                       mime="text/csv", key=f"hb_vcsv_{course.id}", width="stretch",
                        help="Anki: 파일 > 가져오기 — 1열 단어(앞면) · 2열 뜻(뒷면). 엑셀은 '데이터 > 텍스트/CSV' 에서 UTF-8 로 여세요.")
     d2.download_button("⬇ 단어장 (.md)", data=hobby.vocab_markdown(course, items), file_name=f"vocab_{course.id}.md",
-                       mime="text/markdown", key=f"hb_vmd_{course.id}", use_container_width=True)
+                       mime="text/markdown", key=f"hb_vmd_{course.id}", width="stretch")
 
 
 # ─── 🗣 상황별 표현 ───────────────────────────────────────────────────
@@ -290,7 +290,7 @@ def _topic_cards(ctx: Ctx, course: learning.Course | None, topics: list[dict], k
                 left.markdown(head)
             left.caption(f"왜: {t.get('why') or '-'}  \n첫 단원: {t.get('first_unit') or '-'}")
             if course is not None:
-                right.button("➕ 새 과목으로", key=f"{key_prefix}_new_{i}", use_container_width=True,
+                right.button("➕ 새 과목으로", key=f"{key_prefix}_new_{i}", width="stretch",
                              help="이 주제로 '🎓 선생님 만들기' 양식을 채워 엽니다",
                              on_click=new_course_from_topic, args=(ctx, course.id, t.get("title")))
 

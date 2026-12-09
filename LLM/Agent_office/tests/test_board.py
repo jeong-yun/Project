@@ -182,3 +182,38 @@ def test_app_draws_html_frames_without_going_away_warning(tmp_path, monkeypatch)
     assert board.get("iframe")[0].proto.srcdoc.startswith("<!doctype html>")
     assert any("__aoTitle" in f.proto.srcdoc for f in dept.get("iframe"))
     assert not [m for m in seen if "will be removed" in m]
+
+
+def test_ui_avoids_deprecated_use_container_width(tmp_path, monkeypatch):
+    """화면 코드 전체에서 없어질 인자 `use_container_width` 대신 `width` 를 쓰고, 메인·부서 화면에서 폐지 예정 경고가 없어야 한다."""
+    import ast
+    import logging
+    import streamlit.deprecation_util as dep_util
+
+    office_dir = Path(__file__).resolve().parents[1]
+    offenders: list[str] = []
+    for folder in (office_dir, office_dir / "core", office_dir / "core" / "harness", office_dir / "scripts"):
+        for py in sorted(folder.glob("*.py")):
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    for kw in node.keywords:
+                        if kw.arg == "use_container_width":
+                            offenders.append(f"{py.relative_to(office_dir).as_posix()}:{node.lineno}")
+    assert not offenders, f"use_container_width 사용처가 남아 있음: {offenders[:10]} (총 {len(offenders)}곳)"
+
+    if hasattr(dep_util, "_shown_warnings"):
+        dep_util._shown_warnings.clear()
+    seen: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: seen.append(record.getMessage())
+    logger = logging.getLogger("streamlit.deprecation_util")
+    logger.addHandler(handler)
+    try:
+        home = _app(tmp_path / "home", monkeypatch, "home")
+        home.run()
+    finally:
+        logger.removeHandler(handler)
+    assert not home.exception
+    assert not [m for m in seen if "use_container_width" in m or "will be removed" in m]
+

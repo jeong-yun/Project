@@ -719,7 +719,7 @@ def preview(run: dict, final_text: str) -> None:
         for col, (name, data) in zip(cols, out["files"].items()):
             suffix = "." + name.rsplit(".", 1)[-1]
             col.download_button(f"⬇ {name}", data=data, file_name=f"career_{rid[:8]}_{name}", mime=MIME.get(suffix),
-                                key=f"dlcareer_{rid}_{name}", use_container_width=True)
+                                key=f"dlcareer_{rid}_{name}", width="stretch")
         st.caption("한글(.hwpx)은 한글 2014 이상에서 열립니다. 바이너리 .hwp 가 필요하면 한글에서 열어 '다른 이름으로 저장 → .hwp' 하세요. "
                    "결과를 직접 고쳐 채택하면 고친 내용으로 다시 만들어 저장합니다.")
         st.caption(NOTICE)

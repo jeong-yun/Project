@@ -213,7 +213,7 @@ def _floor_guide(snap: dict, go_to_team: Callable[..., None], go_to_dept: Callab
                     c_name.markdown(f"**{html.escape(t['name'])}** · 👥 {t['headcount']}명 · {html.escape(t['statusText'])}  \n"
                                     f"<small>📋 {html.escape(' / '.join(t['tasks']))}</small>", unsafe_allow_html=True)
                     c_go.button("업무 보기", key=f"home_team_{t['id']}", on_click=go_to_team, args=(t["id"],),
-                                use_container_width=True, help=f"{d['name']} 업무 화면에서 {t['name']} 업무를 바로 고릅니다")
+                                width="stretch", help=f"{d['name']} 업무 화면에서 {t['name']} 업무를 바로 고릅니다")
                     if expanded:
                         card = room["card"]
                         st.caption(f"👤 {card['lead']} · {card['members']}"
@@ -222,7 +222,7 @@ def _floor_guide(snap: dict, go_to_team: Callable[..., None], go_to_dept: Callab
                                    + (f"  \n🕘 {room['recent']['when']} {room['recent']['status']} — {room['recent']['text']}"
                                       if room["recent"] else ""))
                 st.button(f"🏢 {d['name']} 사무실로 — 👔 부서장에게 맡기기", key=f"guide_dept_{dept_id}", on_click=go_to_dept,
-                          args=(dept_id,), use_container_width=True)
+                          args=(dept_id,), width="stretch")
     st.caption("1층 로비 — 🛎 인포메이션 센터(위 접수 창구) · 📰 신문 가판대(브리핑) · 🤖 승인 데스크(자율 실행) · 💰 관리실(사용량)")
 
 
@@ -238,7 +238,7 @@ def _info_desk(depts: list[building.Department], reception, go_to_dept: Callable
         cols = st.columns(min(len(depts), 6) or 1)
         for i, d in enumerate(depts):
             cols[i % len(cols)].button(f"{d.emoji} {d.name}", key=f"desk_dept_{d.id}", on_click=go_to_dept, args=(d.id,),
-                                       use_container_width=True, help=f"{d.name} 업무 화면 — 👔 {dept_heads.head_of(d).name}에게 맡기기")
+                                       width="stretch", help=f"{d.name} 업무 화면 — 👔 {dept_heads.head_of(d).name}에게 맡기기")
         if reception is not None:
             import reception_ui  # 메인 화면에서만
 
@@ -313,9 +313,9 @@ def head_desk(dept: building.Department, by_id: dict[str, Team], models, dept_st
         o1, o2 = st.columns(2)
         if outside["dept_id"]:
             o1.button(f"➡️ {outside['dept_name']} 부서장에게 넘기기", key="dept_head_outside", type="primary",
-                      on_click=go_to_dept, args=(outside["dept_id"], pick["text"], True), use_container_width=True)
+                      on_click=go_to_dept, args=(outside["dept_id"], pick["text"], True), width="stretch")
         o2.button("✏️ 요청 고치기", key="dept_head_outside_edit", on_click=lambda: st.session_state.pop(ROUTE_KEY, None),
-                  use_container_width=True)
+                  width="stretch")
         return
     st.success(f"👔 {head.name} → **{by_id[pick['team_id']].name}** 에 배정합니다 — {pick['reason']}")
     st.caption(f"판단: {how}" + (f" · 사용 모델 {pick['model']}" if pick.get("model") else "")
@@ -329,9 +329,9 @@ def head_desk(dept: building.Department, by_id: dict[str, Team], models, dept_st
     assigned = {"head": head.name, "reason": pick["reason"], "how": how, "model": pick.get("model", ""), "changed": changed,
                 "scope": pick.get("scope", "")}
     b1, b2 = st.columns(2)
-    start = b1.button(f"▶ {by_id[chosen].name}에 바로 맡기기", type="primary", key="dept_head_start", use_container_width=True,
+    start = b1.button(f"▶ {by_id[chosen].name}에 바로 맡기기", type="primary", key="dept_head_start", width="stretch",
                       help="곧바로 시작합니다 — 팀장이 팀원에게 일을 나누고 결과를 모아 올립니다. 진행은 이 부서 사무실에서 보입니다.")
-    refine = b2.button("✏️ 그 팀 자유 질문으로 다듬고 맡기기", key="dept_head_open", use_container_width=True,
+    refine = b2.button("✏️ 그 팀 자유 질문으로 다듬고 맡기기", key="dept_head_open", width="stretch",
                        help="원하는 최종 상태(목표·완료 기준)를 직접 적고 맡깁니다.")
     if (start or refine) and attach_ui.blocked(files):
         return

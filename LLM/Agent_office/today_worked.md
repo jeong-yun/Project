@@ -3028,6 +3028,29 @@
 - 확인 못 한 것: 새로 넣은 여성 목소리(`Kore`·`Aoede`·`Zephyr`·`Leda`)의 실제 합성 소리 청취(요금/API 호출 — 이번 변경 뒤에는 가짜 모델·가짜 TTS 로만 확인).
 - 다음 할 일: 원할 때 `Kore`·`Aoede` 실제 목소리 샘플 1회 청취 확인, ⚡ 빠른 답 vs 팀 전체 실제 시간 측정, `checkpoints.db` 용량 정리 검토.
 
+## 2026-12-09
+
+**📦 Dependabot PR #6 선별 적용 · `google-genai` 3.x / `folium` 1.0 / `streamlit` 1.67 호환성 보강 (`core/music.py`, `requirements.txt`, `.github/dependabot.yml`)**
+- 배경: GitHub Dependabot PR #6(`21964e2`) 이 `streamlit <1.68` · `folium <2` · `google-genai <4` 와 함께 Windows `arrow.dll` 접근 위반(`0xc0000005`) 때문에 `<20` 으로 묶어 둔 `pyarrow` 까지 `<27`(`26.0.1`) 로 올리려 했다. 또한 `google-genai 3.x` 소스를 확인하니 Developer API 기본 버전이 `v1beta` → `v1` 으로 바뀌어, `v1beta` 를 명시한 `core/listen.py` 와 달리 `core/music.py` `_genai_client` 는 기본 `v1` 을 타는 구조였다.
+- 작업:
+  - `core/music.py`: `_genai_client` 의 `types.HttpOptions` 에 `api_version="v1beta"` 명시 (`google-genai 3.x` 에서도 Lyria `interactions.create` 가 `v1beta` 경로를 쓰도록 고정).
+  - `requirements.txt`: 검증한 `streamlit>=1.61,<1.68` · `folium>=0.20,<2` · `google-genai>=2.11,<4` 로 상한 상향, `pyarrow>=19,<20` 은 유지.
+  - `.github/dependabot.yml`: `ignore` 에 `pyarrow` (`versions: [">=20"]`) 추가해 Windows 크래시 위험이 있는 `pyarrow` 상한 상향 PR 이 다시 열리지 않게 방지.
+  - `results/review_1110/남은_할_일.md`: GitHub 점검 기반 추가 업데이트 1~5순위 로드맵 정리.
+- 테스트: 실패하는 테스트 먼저(`tests/test_music.py::test_genai_client_pins_v1beta_for_interactions`) 확인 → 수정 후 임시 격리 패키지 환경(`streamlit 1.67.0` · `folium 1.0.0` · `google-genai 3.6.1` · `pyarrow 19.0.1`)에서 관련 6개 파일 153건 통과 → `.venv` 에 3개 패키지 반영(`pip check` 이상 없음) 후 Agent Office 전체 **1,670 통과**(11분 1초, 실패 0, 건너뜀 1, 경고 0). 격리 모의 서버(`127.0.0.1:8520`) 실제 브라우저에서 메인 화면 및 국내 여행 팀 `folium 1.0.0` 강릉 1박 2일 경로 지도(6개 종류별 기호 마커·AntPath 점선·▶ 시간 재생·범례·방문지 표) 렌더링 정상 확인(`stException` 0건).
+- 확인 못 한 것: 실제 유료 API 키로 `google-genai 3.6.1` Lyria/오디오 채점 라이브 호출.
+- 다음 할 일: 2순위(`use_container_width` → `width="stretch"` 전환) 진행.
+
+**🧹 Streamlit `1.67` 폐지 예정 인자 `use_container_width` → `width="stretch"` 일괄 전환 (화면 파일 17개 · `tests/test_board.py`)**
+- 배경: `streamlit 1.67.0` 실제 서버 실행 로그에서 화면을 그릴 때 `'Please replace use_container_width with width. use_container_width will be removed after 2025-12-31.'` 경고가 출력됨을 확인. AST 로 전수 점검한 결과 17개 화면 파일 114곳(`button` 72, `dataframe` 17, `download_button` 9, `prompt_ui._choice` 5, `form_submit_button` 4, `data_editor` 3, `image` 2, `plotly_chart` 1, `popover` 1) 모두 `use_container_width=True` 만 쓰고 있었고, `requirements.txt` 최소 버전(`streamlit>=1.61`) 이상의 모든 위젯이 `width="stretch"` 를 지원함을 시그니처로 확인.
+- 작업:
+  - 17개 화면 파일(`app.py`, `prompt_ui.py`, `run_control_ui.py`, `concept_ui.py`, `reception_ui.py`, `home_ui.py`, `building_ui.py`, `autonomy_ui.py`, `edu_hobby_ui.py`, `education_ui.py`, `command_center_ui.py`, `design_ui.py`, `edu_career_ui.py`, `models_ui.py`, `voice_ui.py`, `career_ui.py`, `attach_ui.py`) 114곳을 `width="stretch"` 로 교체 (`prompt_ui._choice` 는 `**look` 으로 `where.button` 에 그대로 전달).
+  - `requirements.txt`: `streamlit>=1.61,<1.68` 주석의 남은 폐지 경고 설명을 전환 완료 상태로 갱신.
+  - `tests/test_board.py`: `test_ui_avoids_deprecated_use_container_width` 추가 — 전체 파이썬 파일 AST 에서 `use_container_width` 키워드 인자 0건 검사 + `streamlit.deprecation_util._shown_warnings` 초기화 후 메인 화면 실행 시 폐지 예정 경고 0건 검증.
+- 테스트: 실패하는 테스트 먼저(114곳 검출 실패) 확인 → 전환 후 `test_board.py` 14건 통과 → `AppTest` 44개 파일 947건 통과 → Agent Office 전체 **1,671 통과**(11분 51초, 실패 0, 건너뜀 1). 격리 모의 서버 브라우저에서 개념 팀·메인 화면 전체 너비 버튼(`364px`/`364px`, `778px`/`778px`) 및 표(`810px`/`810px`) 렌더링 확인, 서버 콘솔 로그의 `use_container_width` 경고 **1건 → 0건** 해소 확인.
+- 확인 못 한 것: `streamlit 1.68+` 은 아직 출시/설치 검증 전이라 상한 `<1.68` 유지.
+- 다음 할 일: 이번 `deps-pr6-compat` 브랜치 변경 커밋·푸시 및 GitHub PR #6 정리 여부 결정, 이어서 3순위(`checkpoints.db` 정리 정책 · LangGraph `1.3` 엄격 모드 대비) 진행.
+
 ## 누적 요약
 
 - **핵심 역량 키워드**: Multi-Agent System(Supervisor 패턴), LangGraph(Human-in-the-loop·interrupt·체크포인트), LangChain, LLM-as-a-Judge(심각도 등급·Best-of-N), Self-Correction, 평가 하네스(PRM/ORM), RLVR 응용 결정론적 검증, Multi-LLM Orchestration(OpenAI · Anthropic · Google · Upstage · 무료 모델 FreeLLMAPI · Claude 구독 CLI), 계층형 모델 거버넌스(팀원별 모델 선택·상하 관계 상한·대안 상한), 장애 대응(재시도·폴백·쿨다운), 동시성(의존성 스케줄링·provider 세마포어), 멀티모달(비전·오디오 이해), 생성 오디오(Gemini Lyria) + DSP 후처리(pedalboard·LUFS), CAD/BIM(shapely·ezdxf·trimesh·IFC), 제약 최적화(OR-Tools CP-SAT), Prompt Engineering(Desired State·CoT·Few-shot), Streamlit, Git 자동화, LLM 비용 관측(토큰·추정 비용·키별 집계), 설정 기반(Config-driven) 설계, pytest 모의 모델 테스트

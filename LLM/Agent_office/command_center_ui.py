@@ -173,7 +173,7 @@ def _terminal(ctx, run, target, active_ids) -> None:
         c_in, c_go = st.columns([3, 1])
         text = c_in.text_input("팀장에게 한 줄", key=f"cc_text_{tid}", label_visibility="collapsed",
                                placeholder=f"{ctx.names[target]}에게 한 줄 (예: 다들 뭐 해?)")
-        sent = c_go.form_submit_button("보내기", use_container_width=True)
+        sent = c_go.form_submit_button("보내기", width="stretch")
     text = st.session_state.pop(_quick_key(tid), None) or (text if sent else "")
     if text and answer(ctx, run, target, active_ids, text):
         st.rerun()  # 업무 시작은 화면 전체에서 (app.py 의 '제출 → 백그라운드 실행')
@@ -193,10 +193,10 @@ def _terminal(ctx, run, target, active_ids) -> None:
     if redirect and getattr(ctx, "redirect", None) is not None:
         r1, r2 = st.columns([3, 1])
         if r1.button(f"➡️ {redirect.get('team_name', redirect['team_id'])}에 맡기기", key=f"cc_redirect_go_{tid}", type="primary",
-                     use_container_width=True):
+                     width="stretch"):
             st.session_state.pop(_redirect_key(tid), None)
             ctx.redirect(redirect["team_id"], redirect["question"], redirect)
-        if r2.button("취소", key=f"cc_redirect_no_{tid}", use_container_width=True):
+        if r2.button("취소", key=f"cc_redirect_no_{tid}", width="stretch"):
             st.session_state.pop(_redirect_key(tid), None)
             st.rerun(scope="fragment")
 
@@ -258,7 +258,7 @@ def _ask(ctx, run, target, active_ids) -> None:
                     unsafe_allow_html=True)
     for r in sorted(waiting, key=lambda r: r["started_at"], reverse=True):
         if st.button(f"🔔 {r['team_id']} · {r['question'][:40]}", key=f"cc_ask_{r['run_id']}", on_click=ctx.go_to_run,
-                     args=(r,), use_container_width=True):
+                     args=(r,), width="stretch"):
             st.rerun()  # 팀·문의 대상이 바뀌므로 화면 전체를 다시
     autonomy_ui.render_queue(*_autonomy(ctx), "cc_ask", show_history=False)  # 자율 실행이 남긴 승인 요청도 여기서 결정
 

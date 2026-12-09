@@ -315,6 +315,24 @@ def test_missing_key_is_clear_error(monkeypatch):
         music._genai_client()
 
 
+def test_genai_client_pins_v1beta_for_interactions(monkeypatch):
+    """google-genai 3.x 는 기본 API 버전이 v1 이므로, Lyria(interactions.create) 용 클라이언트는 v1beta 를 명시한다."""
+    from google import genai
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    music._genai_client(timeout_sec=120)
+    assert seen["api_key"] == "test-key"
+    assert seen["http_options"].api_version == "v1beta"
+    assert seen["http_options"].timeout == 120_000
+
+
 def test_recover_track_reloads_existing_takes(tmp_path):
     folder = tmp_path / "gen1"
     folder.mkdir()

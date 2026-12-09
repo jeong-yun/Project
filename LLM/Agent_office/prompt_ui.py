@@ -116,7 +116,7 @@ def member_prompts(team: Team, key: str, manage: bool = False) -> None:
     st.dataframe(
         [{"팀원": a.name, "직급": a.rank, "전문 분야": a.specialty, "프롬프트에 넣는 교훈": _lesson_note(a),
           "한도 넘어 빠진 것": _dropped(a.lessons)} for a in prompts],
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
     )
     pick = st.selectbox("팀원 고르기", range(len(prompts)), format_func=lambda i: f"{prompts[i].name} · {prompts[i].rank}",
                         key=f"prompt_agent_{key}")
@@ -220,20 +220,20 @@ def render_lessons(team: Team, ap: AgentPrompt, key: str) -> None:
                          label_visibility="collapsed")
             c1, c2, c3 = st.columns(3)
             c1.button("💾 고친 문장 저장", key=f"lesson_save_{lid}", on_click=_save_text, args=(lid, widget, key),
-                      use_container_width=True)
+                      width="stretch")
             c2.button("⏸ 끄기" if row["active"] else "▶ 켜기", key=f"lesson_toggle_{lid}", on_click=_set_active,
-                      args=(lid, not row["active"], key), use_container_width=True,
+                      args=(lid, not row["active"], key), width="stretch",
                       help="끈 교훈은 프롬프트에 들어가지 않지만 지워지지 않아 다시 켤 수 있습니다.")
             if st.session_state.get(f"lesson_del_{lid}"):
                 st.warning("정말 지울까요? 지우면 되돌릴 수 없습니다. 다시 쓸 수도 있다면 '끄기'를 권합니다.")
                 d1, d2 = st.columns(2)
                 d1.button("🗑 지우기 확인", key=f"lesson_del_ok_{lid}", on_click=_delete, args=(lid, key), type="primary",
-                          use_container_width=True)
+                          width="stretch")
                 d2.button("취소", key=f"lesson_del_no_{lid}", on_click=_confirm_delete, args=(lid, False),
-                          use_container_width=True)
+                          width="stretch")
             else:
                 c3.button("🗑 지우기", key=f"lesson_del_btn_{lid}", on_click=_confirm_delete, args=(lid, True),
-                          use_container_width=True)
+                          width="stretch")
     st.caption(PRIVATE_NOTE)
 
 
@@ -296,10 +296,10 @@ def render_promotions(team: Team, rows: list[dict], key: str) -> None:
             c1, c2 = st.columns(2)
             if target != "code":
                 c1.button("✍️ 모델로 문장 다듬기", key=f"promote_polish_{lid}", on_click=_polish,
-                          args=(team, r, target_widget, widget, key), use_container_width=True,
+                          args=(team, r, target_widget, widget, key), width="stretch",
                           help="보조 모델을 한 번 불러 한 줄 규칙으로 다듬어 글 상자에 넣습니다. 파일은 바뀌지 않습니다.")
             c2.button("🧪 코드 검사 후보로 표시" if target == "code" else "⬆ 올리기", key=f"promote_go_{lid}", type="primary",
-                      on_click=_promote, args=(team, lid, target_widget, widget, ok_widget, key), use_container_width=True)
+                      on_click=_promote, args=(team, lid, target_widget, widget, ok_widget, key), width="stretch")
     if marked:
         st.caption("🧪 코드 검사 후보 (검증기를 만들면 사람이 직접 고칠 일이 줄어듭니다 — 개발 작업): "
                    + " · ".join(f"#{r['id']} {rule_draft(r)[:60]}{'…' if len(rule_draft(r)) > 60 else ''}" for r in marked))
@@ -371,10 +371,10 @@ def render_cleanup(team: Team, proposals: list[CleanupProposal], key: str) -> in
                 st.caption("따를 교훈을 골라 주세요. 고르지 않은 교훈은 지우지 않고 꺼 둡니다 (📚 교훈 관리에서 다시 켤 수 있음).")
                 for col, i in zip(st.columns(len(p.ids)), p.ids):
                     _choice(col, f"#{i}만 남기기{' (새 교훈)' if i == p.new_id else ''}", p, "only", widget, key, i,
-                            use_container_width=True)
+                            width="stretch")
                 with st.expander("두 교훈을 한 문장으로 합치기 (직접 고쳐서)"):
                     st.text_area("합친 문장 (고쳐도 됩니다)", value=p.merged, key=widget, height=120)
-                    _choice(st, "🔗 합친 문장으로 바꾸기", p, "merge", widget, key, use_container_width=True)
+                    _choice(st, "🔗 합친 문장으로 바꾸기", p, "merge", widget, key, width="stretch")
                 _choice(st, "둘 다 유지", p, "keep", widget, key)
                 continue
             with st.expander("원래 교훈 보기"):
@@ -384,11 +384,11 @@ def render_cleanup(team: Team, proposals: list[CleanupProposal], key: str) -> in
             st.text_area("합친 문장 (고쳐도 됩니다)", value=p.merged, key=widget, height=120)
             st.caption(f"'합친 문장으로 바꾸기'를 누르면 이 문장이 새 교훈이 되고, 원래 교훈은 지우지 않고 꺼 둡니다. {PRIVATE_NOTE}")
             cols = st.columns(3 if p.new_id else 2)
-            _choice(cols[0], "🔗 합친 문장으로 바꾸기", p, "merge", widget, key, type="primary", use_container_width=True)
+            _choice(cols[0], "🔗 합친 문장으로 바꾸기", p, "merge", widget, key, type="primary", width="stretch")
             if p.new_id:
-                _choice(cols[1], "⏸ 옛 교훈만 끄기", p, "off_old", widget, key, use_container_width=True,
+                _choice(cols[1], "⏸ 옛 교훈만 끄기", p, "off_old", widget, key, width="stretch",
                         help="새 교훈은 그대로 두고, 겹치는 옛 교훈만 끕니다.")
-            _choice(cols[-1], "둘 다 유지", p, "keep", widget, key, use_container_width=True)
+            _choice(cols[-1], "둘 다 유지", p, "keep", widget, key, width="stretch")
     return shown
 
 
@@ -432,7 +432,7 @@ def render_new_lessons(team: Team, lessons: list, run_id: str, merged: list[Clea
         if not row["active"]:
             c_text.caption("⏸ 꺼 둠 — 다음 업무 프롬프트에 들어가지 않습니다.")
         c_switch.button("⏸ 끄기" if row["active"] else "▶ 다시 켜기", key=f"new_lesson_toggle_{row['id']}", on_click=_set_active,
-                        args=(row["id"], not row["active"], key), use_container_width=True,
+                        args=(row["id"], not row["active"], key), width="stretch",
                         help="끈 교훈은 프롬프트에 들어가지 않지만 지워지지 않아 다시 켤 수 있습니다.")
 
 
@@ -495,7 +495,7 @@ def render_orphans(team: Team, key: str) -> None:
             c1.selectbox("받을 팀원", members, index=members.index(suggest_owner(old, team, ctx.ranks)),
                          format_func=lambda n: names[n], key=widget)
             c2.button("➡ 옮기기", key=f"orphan_move_{team.id}_{old}", on_click=_move, args=(rows, widget, key),
-                      use_container_width=True)
+                      width="stretch")
 
 
 # ─── 부서 전체 (부서장 + 팀마다) ─────────────────────────────────────────

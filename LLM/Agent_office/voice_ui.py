@@ -155,8 +155,8 @@ def _slice_tool(team_id: str, kind: str) -> None:
         st.markdown(res["table"])
     b1, b2 = st.columns([3, 1])
     b1.download_button("⬇ dataset_raw.zip 받기", data=res["zip"], file_name="dataset_raw.zip", mime="application/zip",
-                       key=f"voice_slice_dl_{team_id}", use_container_width=True)
-    if b2.button("✖ 지우기", key=f"voice_slice_clear_{team_id}", use_container_width=True):
+                       key=f"voice_slice_dl_{team_id}", width="stretch")
+    if b2.button("✖ 지우기", key=f"voice_slice_clear_{team_id}", width="stretch"):
         st.session_state.pop(key, None)
         st.rerun()
     st.caption("받은 `dataset_raw.zip` 을 Google Drive `MyDrive/svc_project/` 에 올리고, 노트북 1~3번 셀 → 4번 셀(A안 — zip 풀기)을 실행한 뒤 "

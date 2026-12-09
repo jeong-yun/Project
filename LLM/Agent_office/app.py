@@ -406,7 +406,7 @@ with st.sidebar:
                                                        step_mode.wait_label(r) if r["status"] == "step_check" else "👤 결정 대기")
             where = dept_by_id[dept_of_team[r["team_id"]]]
             st.button(f"{state} · {where.emoji} {team_names[r['team_id']]}\n\n{short(run_title(r))}", key=f"go_{r['run_id']}",
-                      on_click=go_to_run, args=(r,), use_container_width=True)
+                      on_click=go_to_run, args=(r,), width="stretch")
 
     # 유료 키를 아끼거나 키가 없을 때: 유료 provider 를 모두 끄고 FreeLLMAPI 무료 모델만 쓴다
     base_models = models  # 팀원 모델 선택 규칙은 '무료만' 토글과 상관없이 원래 설정으로 판단한다
@@ -441,7 +441,7 @@ with st.sidebar:
             mark = "✅" if r["status"] == "adopted" else "❌"
             tag = f"{team_names.get(storage.team_for(r['team_id'], r['question']), r['team_id'])} · " if len(rec_teams) > 1 else ""
             if st.button(f"{mark} {r['created_at'][5:16].replace('T', ' ')} · {tag}{short(r['question'], 30)}",
-                         key=f"hist_{r['id']}", use_container_width=True):
+                         key=f"hist_{r['id']}", width="stretch"):
                 st.session_state[HISTORY_KEY] = r["id"]
         if not history:
             st.caption("아직 결정한 업무가 없습니다.")
@@ -458,7 +458,7 @@ with st.sidebar:
             st.download_button(
                 {".html": "🗺 ", ".mp3": "🎵 ", ".docx": "📝 ", ".hwpx": "📝 ", ".zip": "🎁 "}.get(path.suffix, "📄 ") + stem + path.suffix,
                 data=path.read_bytes(), file_name=path.name,
-                mime=MIME.get(path.suffix, "text/markdown"), key=f"dl_{path.parent.name}/{path.name}", use_container_width=True,
+                mime=MIME.get(path.suffix, "text/markdown"), key=f"dl_{path.parent.name}/{path.name}", width="stretch",
             )
 
     # 모델·검증 설정 — 평소에는 접어 두고 한 줄 요약만
@@ -962,7 +962,7 @@ FACE_NOTE = (
 def avatar_buttons(folder: str, stem: str, normal, working=None, reset_label: str = "↩ 기본 이미지로") -> None:
     """💾 저장 · ↩ 되돌리기 — 에이전트 이미지와 부서장 얼굴이 같이 쓴다 (folder = 팀 id 또는 HEAD_FOLDER)."""
     b1, b2 = st.columns(2)
-    if b1.button("💾 저장", key=f"save_av_{folder}_{stem}", disabled=normal is None, use_container_width=True):
+    if b1.button("💾 저장", key=f"save_av_{folder}_{stem}", disabled=normal is None, width="stretch"):
         try:
             save_avatar(folder, stem, normal.getvalue(), working.getvalue() if working else None)
         except AvatarError as e:
@@ -970,7 +970,7 @@ def avatar_buttons(folder: str, stem: str, normal, working=None, reset_label: st
         else:
             st.rerun()
     if b2.button(reset_label, key=f"reset_av_{folder}_{stem}", disabled=not has_custom_avatar(folder, stem),
-                 use_container_width=True):
+                 width="stretch"):
         reset_avatar(folder, stem)
         st.rerun()
 
@@ -1025,7 +1025,7 @@ def render_route_tab(run: dict) -> None:
          "장소": s.name, "메모": s.note, "위치": "확인됨" if route.verified.get(f"{s.day}-{s.order}") else "추정"}
         for s in route.itinerary.stops if not day or s.day == day
     ]
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
     if route.notes:
         with st.expander("지도 생성 참고"):
             for note in route.notes:
@@ -1153,9 +1153,9 @@ def render_music_section(run: dict) -> None:
     )
     c1, c2 = st.columns(2)
     c1.download_button("⬇ MP3 받기", data=now.path.read_bytes(), file_name=f"{team_id}_{rid[:8]}_{now.label}.mp3",
-                       mime="audio/mpeg", key=f"dl_mp3_{rid}_{now.label}", use_container_width=True)
+                       mime="audio/mpeg", key=f"dl_mp3_{rid}_{now.label}", width="stretch")
     if c2.button(f"🔁 Lyria 로 다시 만들기 (유료 약 ${price:.2f}, 편집 기록은 새로 시작)", key=f"regen_{rid}",
-                 use_container_width=True):
+                 width="stretch"):
         start_music(run, final.content if final else "")
         st.rerun()
     if run.get("music_error"):  # 다시 만들기가 실패하면 이전 곡은 그대로 두고 이유만 보여 준다
@@ -1199,11 +1199,11 @@ def render_music_section(run: dict) -> None:
                 st.json(last["plan"].model_dump())
 
     u1, u2, u3 = st.columns(3)
-    if u1.button("↩ 되돌리기", key=f"undo_{rid}", disabled=history.current <= 0, use_container_width=True):
+    if u1.button("↩ 되돌리기", key=f"undo_{rid}", disabled=history.current <= 0, width="stretch"):
         history.undo()
         state["last_edit"] = None
         st.rerun()
-    if u2.button("↪ 다시 하기", key=f"redo_{rid}", disabled=history.current >= len(history.versions) - 1, use_container_width=True):
+    if u2.button("↪ 다시 하기", key=f"redo_{rid}", disabled=history.current >= len(history.versions) - 1, width="stretch"):
         history.redo()
         state["last_edit"] = None
         st.rerun()
@@ -1621,9 +1621,9 @@ def render_final_and_decision(run: dict, run_key: tuple) -> None:
             score = st.slider("만족도", 1, 5, 4)
             comment = st.text_input("코멘트 (에이전트들에게 전달할 피드백, 선택)")
             c1, c2, c3 = st.columns(3)
-            adopt = c1.form_submit_button("✅ 이 안으로 채택", type="primary", use_container_width=True)
-            reject = c2.form_submit_button("❌ 전체 반려", use_container_width=True)
-            discard = c3.form_submit_button("🗑 결과 버리기 (저장 안 함)", use_container_width=True)
+            adopt = c1.form_submit_button("✅ 이 안으로 채택", type="primary", width="stretch")
+            reject = c2.form_submit_button("❌ 전체 반려", width="stretch")
+            discard = c3.form_submit_button("🗑 결과 버리기 (저장 안 함)", width="stretch")
         if discard:
             discard_run(run)
             runs.pop(run_key, None)
@@ -1693,7 +1693,7 @@ def render_final_and_decision(run: dict, run_key: tuple) -> None:
         if path.exists():
             c2.download_button("⬇ 받기", data=path.read_bytes(), file_name=path.name, key=f"dl_now_{path.name}",
                                mime=MIME.get(path.suffix) or mimetypes.guess_type(path.name)[0] or "application/octet-stream",
-                               use_container_width=True)
+                               width="stretch")
     st.markdown("##### 📚 에이전트별 피드백 (다음 업무부터 프롬프트에 반영)")
     # 새 교훈마다 '⏸ 끄기' — 교훈은 승인 단계 없이 바로 켜지므로, 문장을 본 자리에서 끌 수 있게 한다
     prompt_ui.render_new_lessons(team, run["lessons"], run["run_id"], run.get("merged") or [], key=f"new_{run['run_id']}")
@@ -1826,7 +1826,7 @@ if len(dept.teams) > 1:
                  else step_mode.wait_label(r) if r["status"] == "step_check" else "👤 결정 대기" if r["status"] == "awaiting_human"
                  else "✅ 결정함")
         col.button(f"{'👁 ' if tid == team_id else ''}{team_names[tid]} · {state}", key=f"see_team_{tid}",
-                   type="primary" if tid == team_id else "secondary", on_click=see_team, args=(tid,), use_container_width=True,
+                   type="primary" if tid == team_id else "secondary", on_click=see_team, args=(tid,), width="stretch",
                    help="이 팀의 업무 진행·결과·결정을 아래에서 봅니다")
 
 TARGET_KEY = f"target_{team_id}"

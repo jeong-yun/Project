@@ -20,6 +20,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # pyarrow 25.0+ Windows arrow.dll 접근 위반(0xc0000005) 강제 종료 때문에 19.x 유지 (리눅스 CI 에서 잡히지 않음)
+      - dependency-name: "pyarrow"
+        versions: [">=20"]
     groups:
       agent-office-pip:
         applies-to: version-updates

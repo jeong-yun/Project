@@ -101,11 +101,11 @@ def _result(ctx: Ctx, depts, res: dict) -> None:
         d = by_id[meeting["dept_id"]]
         st.success(f"➡️ **{d.emoji} {d.name}** 이(가) 맡을 수 있습니다. 부서장이 알맞은 팀을 배정합니다.")
         c1, c2 = st.columns([2, 1])
-        c1.button(f"👔 {d.name} 부서장에게 넘기기", key="info_handoff", type="primary", use_container_width=True,
+        c1.button(f"👔 {d.name} 부서장에게 넘기기", key="info_handoff", type="primary", width="stretch",
                   on_click=_handoff, args=(d.id, question))
         other = c2.selectbox("다른 부서로", [x.id for x in depts if x.id != d.id], key="info_other",
                              format_func=lambda i: f"{by_id[i].emoji} {by_id[i].name}", label_visibility="collapsed")
-        c2.button("이 부서로 보내기", key="info_handoff_other", on_click=_handoff, args=(other, question), use_container_width=True)
+        c2.button("이 부서로 보내기", key="info_handoff_other", on_click=_handoff, args=(other, question), width="stretch")
         return
     # 맡을 부서가 없음 → 새 부서 제안 (보조 모델 1회 — 처음 한 번만)
     if "proposal" not in res:
@@ -116,10 +116,10 @@ def _result(ctx: Ctx, depts, res: dict) -> None:
     _proposal_card(prop["proposal"])
     st.caption(("제안: 모델 " + prop["model"]) if prop["how"] == "llm" else prop.get("note") or "기본 초안")
     b1, b2 = st.columns(2)
-    if b1.button("🆕 만들기", key="info_make", type="primary", use_container_width=True):
+    if b1.button("🆕 만들기", key="info_make", type="primary", width="stretch"):
         _start_build(question, prop["proposal"], None)
         st.rerun()
-    if b2.button("🗂 나중에", key="info_later", use_container_width=True):
+    if b2.button("🗂 나중에", key="info_later", width="stretch"):
         item = _later(ctx).add(question, prop["proposal"])
         dept_builder.audit(ctx.data_dir, ctx.settings, "dept_deferred", later_id=item["id"], question=question[:300],
                            dept_id=prop["proposal"]["dept_id"], team_id=prop["proposal"]["team_id"])
@@ -171,7 +171,7 @@ def _build(ctx: Ctx, depts) -> None:
     tid = (p.get("team_id") or "new_team")
     team_text = c2.text_area(f"teams/{tid}/team.yaml (teams/_template 바탕)", key=TEAM_YAML_KEY, height=320)
     s1, s2 = st.columns(2)
-    if s1.button("✅ 확인하고 저장", key="info_save", type="primary", use_container_width=True):
+    if s1.button("✅ 확인하고 저장", key="info_save", type="primary", width="stretch"):
         try:
             dept, team = dept_builder.validate(dept_text, team_text, team_ids={t.id for t in ctx.teams},
                                                dept_ids={d.id for d in depts}, ranks=ctx.ranks, models=ctx.models,
@@ -189,7 +189,7 @@ def _build(ctx: Ctx, depts) -> None:
         st.session_state[CREATED_KEY] = {"dept_id": dept["id"], "dept_name": f"{dept.get('emoji', '')} {dept['name']}".strip(),
                                          "team_name": team.get("name", dept["teams"][0]), "question": b["question"]}
         st.rerun()  # 새 팀·층이 빌딩에 보이도록 (app.py 가 teams/ 를 다시 읽는다)
-    if s2.button("취소", key="info_cancel", use_container_width=True):
+    if s2.button("취소", key="info_cancel", width="stretch"):
         st.session_state.pop(BUILD_KEY, None)
         st.rerun()
 
@@ -204,11 +204,11 @@ def _created(ctx: Ctx, depts) -> None:
     st.success(f"🎉 새 부서 **{c['dept_name']}** · **{c['team_name']}** 을 만들었습니다{floor}. 빌딩에 새 방이 생겼습니다.")
     st.markdown(f"**원래 질문을 새 부서로 넘길까요?** — {c['question']}")
     b1, b2 = st.columns(2)
-    if b1.button("👔 새 부서 부서장에게 넘기기", key="info_forward", type="primary", use_container_width=True,
+    if b1.button("👔 새 부서 부서장에게 넘기기", key="info_forward", type="primary", width="stretch",
                  disabled=c["dept_id"] not in {d.id for d in depts}):
         st.session_state.pop(CREATED_KEY, None)
         building_ui.navigate({"kind": "dept", "id": c["dept_id"], "question": c["question"]})
-    if b2.button("아니요", key="info_forward_no", use_container_width=True):
+    if b2.button("아니요", key="info_forward_no", width="stretch"):
         st.session_state.pop(CREATED_KEY, None)
         st.rerun()
 
@@ -227,9 +227,9 @@ def _later_list(ctx: Ctx, depts) -> None:
             # HTML 을 그대로 그리는 줄(<small>) — 모델이 제안한 이름·붙여 넣은 질문은 태그가 살지 않게 글자로 바꿔 넣는다
             head = html.escape(f"**{p['emoji']} {p['dept_name']}** · {p['team_name']} — {item['question'][:60]}")
             c1.markdown(f"{head}  \n<small>{html.escape(str(item['created_at']))}</small>", unsafe_allow_html=True)
-            if c2.button("만들기", key=f"later_make_{item['id']}", use_container_width=True):
+            if c2.button("만들기", key=f"later_make_{item['id']}", width="stretch"):
                 _start_build(item["question"], p, item["id"])
                 st.rerun()
-            if c3.button("지우기", key=f"later_del_{item['id']}", use_container_width=True):
+            if c3.button("지우기", key=f"later_del_{item['id']}", width="stretch"):
                 _later(ctx).remove(item["id"])
                 st.rerun()

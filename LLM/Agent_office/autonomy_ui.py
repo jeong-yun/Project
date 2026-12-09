@@ -87,7 +87,7 @@ def render(settings: dict, data_dir: Path, storage: Storage, now: float | None =
                   "주기": f"{p['every_hours']:g}시간", "마지막 실행": _when(p["last"]),
                   "다음 실행": ("지금 (때가 됨)" if p["due"] else _when(p["next"])) if cfg.enabled else "꺼짐",
                   "마지막 결과": _result_text(p["last_result"])} for p in plan],
-                hide_index=True, use_container_width=True,
+                hide_index=True, width="stretch",
             )
         else:
             st.caption("등록된 작업이 없습니다. `config/settings.yaml` 의 `autonomy.jobs` 주석에 🛡️ 보안 거버넌스 팀 주 1회 예시가 있습니다.")
@@ -196,15 +196,15 @@ def _item(prefix: str, cfg: autonomy.AutonomyConfig, audit: autonomy.AuditLog, e
             st.warning(f"정말 승인할까요? {_plain(approvals.on_approve(action))}")
             c1, c2 = st.columns(2)
             c1.button("확인: 승인", key=f"{prefix}_ap_confirm_{rid}_go", type="primary", on_click=_decide,
-                      args=(*args, "grant"), use_container_width=True)
+                      args=(*args, "grant"), width="stretch")
             c2.button("취소", key=f"{prefix}_ap_cancel_{rid}", on_click=_ask_confirm, args=(prefix, rid, False),
-                      use_container_width=True)
+                      width="stretch")
         else:
             c1, c2 = st.columns(2)
             c1.button("✅ 승인", key=f"{prefix}_ap_grant_{rid}", on_click=_ask_confirm, args=(prefix, rid, True),
-                      use_container_width=True)
+                      width="stretch")
             c2.button("❌ 기각", key=f"{prefix}_ap_reject_{rid}", on_click=_decide, args=(*args, "reject"),
-                      use_container_width=True)
+                      width="stretch")
 
 
 def _outcome_text(h: dict) -> str:
@@ -260,4 +260,4 @@ def render_queue(cfg: autonomy.AutonomyConfig, audit: autonomy.AuditLog, prefix:
                        "결정": DECISION_TEXT[h["decision"]], "결과": _outcome_text(h), "메모": h["comment"],
                        "경로": {"ui": "화면", "cli": "CLI"}.get(h["via"], h["via"] or "자동"),
                        "다음 할 일 (사람)": " / ".join((h["outcome"] or {}).get("manual_steps") or [])}
-                      for h in hist[:30]], hide_index=True, use_container_width=True)
+                      for h in hist[:30]], hide_index=True, width="stretch")

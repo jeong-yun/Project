@@ -92,7 +92,7 @@ def show_carried(key: str) -> None:
         return
     c1, c2 = st.columns([5, 1])
     c1.caption(f"📎 넘어온 첨부 {len(items)}개 (이 요청과 함께 맡깁니다): " + ", ".join(i["name"] for i in items))
-    c2.button("✖ 첨부 빼기", key=key, on_click=clear, use_container_width=True)
+    c2.button("✖ 첨부 빼기", key=key, on_click=clear, width="stretch")
 
 
 def vision_step(request: dict, team_id: str, slot: str, models, chains: list) -> dict:

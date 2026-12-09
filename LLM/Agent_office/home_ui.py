@@ -135,7 +135,7 @@ def _team_shortcuts(open_runs: list[dict], team_names: dict, go_to_team) -> None
     for i, (tid, name) in enumerate(team_names.items()):
         busy = sum(1 for r in open_runs if r["team_id"] == tid)
         cols[i % len(cols)].button(name + (f" · 🔔{busy}" if busy else ""), key=f"home_team_{tid}",
-                                   on_click=go_to_team, args=(tid,), use_container_width=True)
+                                   on_click=go_to_team, args=(tid,), width="stretch")
 
 
 # ─── 📰 AI 브리핑 · 🔥 주목 저장소 · 💡 아이디어 카드 (core/feeds.py) ─────────────────
@@ -173,7 +173,7 @@ def _feeds(settings: dict, models, data_dir: Path, teams: list[str]) -> None:
 
     head, button = st.columns([5, 1])
     head.markdown("#### 📰 오늘의 AI 브리핑")
-    if button.button("🔄 지금 수집", key="feeds_collect", disabled=bool(running), use_container_width=True,
+    if button.button("🔄 지금 수집", key="feeds_collect", disabled=bool(running), width="stretch",
                      help="뉴스·GitHub·Hacker News(+키가 있는 Reddit·네이버·Threads)를 모아 보조 모델 1회로 요약합니다."):
         feeds.start_collect(settings, models, data_dir, teams)
         st.rerun()
@@ -257,11 +257,11 @@ def _collected_items(snap: dict) -> None:
                                                                 "off": "⛔ 끔"}.get(v["state"], v["state"]),
                  "건수": v["count"], "메모": v.get("note", "")} for s, v in (snap.get("sources") or {}).items()]
         if rows:
-            st.dataframe(rows, hide_index=True, use_container_width=True)
+            st.dataframe(rows, hide_index=True, width="stretch")
         st.dataframe(
             [{"소스": feeds.SOURCE_LABELS.get(i["source"], i["source"]), "제목": i["title"], "날짜": i.get("published") or "",
               "점수": i.get("score"), "⚠️": ", ".join(i.get("hype") or []), "링크": i["url"]} for i in items],
-            hide_index=True, use_container_width=True,
+            hide_index=True, width="stretch",
             column_config={"링크": st.column_config.LinkColumn("링크", display_text="열기")},
         )
 
@@ -318,10 +318,10 @@ def _card(card: dict, data_dir: Path) -> None:
     plain = {k: v for k, v in card.items() if k not in ("state", "new")}
     buttons = st.columns(4)
     for col, (state, label) in zip(buttons, feeds.STATES.items()):
-        col.button(label, key=f"card_{state}_{card['id']}", disabled=card["state"] == state, use_container_width=True,
+        col.button(label, key=f"card_{state}_{card['id']}", disabled=card["state"] == state, width="stretch",
                    on_click=feeds.set_card_state, args=(data_dir, plain, state))
     if card["state"]:
-        buttons[3].button("↩", key=f"card_reset_{card['id']}", help="상태 지우기", use_container_width=True,
+        buttons[3].button("↩", key=f"card_reset_{card['id']}", help="상태 지우기", width="stretch",
                           on_click=feeds.set_card_state, args=(data_dir, plain, None))
 
 
@@ -368,7 +368,7 @@ def _by_model(rows: list[dict], keys: dict, period: str, storage: Storage) -> No
         for (provider, model), m in sorted(by_model.items(), key=lambda kv: -kv[1]["cost"])
     ]
     c1, c2 = st.columns([3, 2])
-    c1.dataframe(table, hide_index=True, use_container_width=True)
+    c1.dataframe(table, hide_index=True, width="stretch")
     chart = {row["모델"]: row["추정 비용($)"] or 0 for row in table}
     if any(chart.values()):
         c2.bar_chart(chart, horizontal=True, y_label="", x_label="추정 비용($)")
@@ -397,7 +397,7 @@ def _key_totals(storage: Storage, key_id: str) -> dict:
 def _name_editor(storage: Storage, table: list[dict], ids: list[str], key: str) -> None:
     """이름 칸만 고칠 수 있는 표 + 저장 버튼."""
     edited = st.data_editor(
-        table, hide_index=True, use_container_width=True, key=f"editor_{key}",
+        table, hide_index=True, width="stretch", key=f"editor_{key}",
         disabled=[c for c in table[0] if c != "이름"],
         column_config={"이름": st.column_config.TextColumn("이름 ✏️", help="이 키가 무엇인지 알아볼 이름 (예: 회사 OpenAI 키)")},
     )
@@ -476,7 +476,7 @@ def _pricing(storage: Storage, rows: list[dict], custom: set[str] = frozenset())
                 or ("목록 API" if price else usage.UNPRICED),
             })
         edited = st.data_editor(
-            table, hide_index=True, use_container_width=True, key="editor_pricing", disabled=["모델", "출처"],
+            table, hide_index=True, width="stretch", key="editor_pricing", disabled=["모델", "출처"],
             column_config={c: st.column_config.NumberColumn(c, min_value=0.0, format="%.3f") for c in ("입력", "출력", "캐시 입력")},
         )
         c1, c2 = st.columns(2)

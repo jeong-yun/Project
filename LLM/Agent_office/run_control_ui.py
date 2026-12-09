@@ -134,7 +134,7 @@ def _rows_table(records, now, stall_sec, height=None):
     for row in rows:
         row.pop("id", None)
     if rows:
-        st.dataframe(rows, use_container_width=True, hide_index=True, height=height)
+        st.dataframe(rows, width="stretch", hide_index=True, height=height)
 
 
 def render_monitor(ctx: Ctx, run: dict) -> None:
@@ -154,7 +154,7 @@ def render_monitor(ctx: Ctx, run: dict) -> None:
             left = progress.remaining_rows(est, ctx.names)
             if left:
                 with st.expander(f"⏳ 남은 단계 {len(left)}개 · 단계마다 예상 시간 (추정)"):
-                    st.dataframe(left, use_container_width=True, hide_index=True)
+                    st.dataframe(left, width="stretch", hide_index=True)
                     st.caption("예상 시간 = 같은 팀 지난 실행의 같은 단계·모델 걸린 시간 중앙값 (없으면 같은 종류 → 기본값). "
                                "형제 팀원은 동시에 일하므로 남은 시간은 단계 시간의 합이 아니라 가장 긴 줄기로 계산합니다.")
         elif run["done"]:
@@ -187,11 +187,11 @@ def _controls(ctx: Ctx, run: dict, recs, now) -> None:
     if run.get("status") == "followup_running":  # 💬 추가 질문 — 👔 부서장 검토 건너뛰기 · 중단
         c1, c2 = st.columns(2)
         if c1.button("⛔ 부서장 검토 건너뛰기" if "critic" not in ctl.skips else "⛔ 부서장 검토 건너뜀", key=f"skip_head_{rid}",
-                     disabled="critic" in ctl.skips, use_container_width=True,
+                     disabled="critic" in ctl.skips, width="stretch",
                      help="수정본에 대한 부서장 검토와 그에 따른 재수정을 건너뜁니다 (진행 중인 검토 호출도 끊음). 수정본은 그대로 나옵니다."):
             n = call_monitor.skip(rid, "critic")
             st.toast(f"⛔ 부서장 검토를 건너뜁니다 (끊은 호출 {n}개)")
-        if c2.button("⏹ 추가 질문 중단", key=f"stop_followup_{rid}", disabled=ctl.stopped, use_container_width=True,
+        if c2.button("⏹ 추가 질문 중단", key=f"stop_followup_{rid}", disabled=ctl.stopped, width="stretch",
                      help="진행 중인 호출을 끊습니다. 팀장이 답하는 중이면 결과는 그대로 두고 결정 대기로 돌아가고, "
                           "부서장이 검토하는 중이면 이미 쓴 수정본을 검토 없이 냅니다."):
             n = call_monitor.stop(rid, "💬 추가 질문 중단")
@@ -199,16 +199,16 @@ def _controls(ctx: Ctx, run: dict, recs, now) -> None:
         return
     c1, c2, c3 = st.columns(3)
     if c1.button("⛔ 비평 건너뛰기" if "critic" not in ctl.skips else "⛔ 비평 건너뜀", key=f"skip_critic_{rid}",
-                 disabled="critic" in ctl.skips, use_container_width=True,
+                 disabled="critic" in ctl.skips, width="stretch",
                  help="이번 실행의 비평가 채점·자가 교정을 건너뜁니다 (진행 중인 비평 호출도 끊음)."):
         n = call_monitor.skip(rid, "critic")
         st.toast(f"⛔ 비평을 건너뜁니다 (끊은 호출 {n}개)")
     if c2.button("⛔ 하네스 재시도 건너뛰기" if "harness" not in ctl.skips else "⛔ 하네스 건너뜀", key=f"skip_harness_{rid}",
-                 disabled="harness" in ctl.skips, use_container_width=True,
+                 disabled="harness" in ctl.skips, width="stretch",
                  help="하네스(결정론적 검증) 실패 시의 재작성 반복을 그만두고 지금 답변으로 진행합니다."):
         n = call_monitor.skip(rid, "harness")
         st.toast(f"⛔ 하네스 재시도를 건너뜁니다 (끊은 호출 {n}개)")
-    if c3.button("⏹ 지금까지 결과로 마무리", key=f"stop_{rid}", disabled=ctl.stopped, use_container_width=True,
+    if c3.button("⏹ 지금까지 결과로 마무리", key=f"stop_{rid}", disabled=ctl.stopped, width="stretch",
                  help="새 호출을 막고 진행 중인 호출을 끊습니다. 끝난 결과는 모아 '부분 결과'로 결정 화면에 올립니다."):
         n = call_monitor.stop(rid)
         st.toast(f"⏹ 중단합니다 (끊은 호출 {n}개) — 끝난 결과로 마무리")
@@ -238,7 +238,7 @@ def _switch_form(ctx: Ctx, run: dict, live, now: float) -> None:
             f"{call_monitor.KIND_LABELS.get(r.kind, r.kind)} · `{r.provider}:{r.model}` · {_fmt(call_monitor.elapsed(r, now))}"
             + ("**" if r.id == picked else "") + "".join(f" · {f}" for f in flags)
         )
-        c_btn.button("⏭ 바꾸기", key=f"sw_pick_{r.id}", on_click=_pick, args=(rid, r.id), use_container_width=True,
+        c_btn.button("⏭ 바꾸기", key=f"sw_pick_{r.id}", on_click=_pick, args=(rid, r.id), width="stretch",
                      type="primary" if r.id == picked else "secondary")
     if picked is None:
         st.caption("느린 호출 줄의 **⏭ 바꾸기**를 누르면 다른 모델로 다시 하게 할 수 있습니다.")
@@ -270,7 +270,7 @@ def _switch_form(ctx: Ctx, run: dict, live, now: float) -> None:
     blocked = [o for o in options if not o.allowed]
     if blocked:
         with st.expander(f"🚫 고를 수 없는 모델 {len(blocked)}개와 이유"):
-            st.dataframe([{"모델": ctx.label(o.key), "이유": o.reason} for o in blocked], use_container_width=True, hide_index=True)
+            st.dataframe([{"모델": ctx.label(o.key), "이유": o.reason} for o in blocked], width="stretch", hide_index=True)
     if rec.provider == "claude_cli":
         st.caption("claude_cli(구독)는 끊으면 claude 프로세스를 바로 종료합니다.")
     else:
@@ -291,11 +291,11 @@ def _summary(recs, now) -> None:
     st.caption("동시에 여러 호출이 진행되므로 '모델 시간 합'은 걸린 시간보다 길 수 있습니다.")
     l, r = st.columns(2)
     l.markdown("**단계별**")
-    l.dataframe([{"단계": k, **v} for k, v in s["by_kind"].items()], use_container_width=True, hide_index=True)
+    l.dataframe([{"단계": k, **v} for k, v in s["by_kind"].items()], width="stretch", hide_index=True)
     r.markdown("**모델별**")
-    r.dataframe([{"모델": k, **v} for k, v in s["by_model"].items()], use_container_width=True, hide_index=True)
+    r.dataframe([{"모델": k, **v} for k, v in s["by_model"].items()], width="stretch", hide_index=True)
     st.markdown("**가장 느린 호출**")
-    st.dataframe(s["slowest"], use_container_width=True, hide_index=True)
+    st.dataframe(s["slowest"], width="stretch", hide_index=True)
 
 
 def _interventions(entries: list[dict]) -> None:

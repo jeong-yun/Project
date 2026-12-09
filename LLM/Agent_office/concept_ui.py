@@ -142,9 +142,9 @@ def sidebar(settings: dict) -> CatalogContext | None:
         if info.unpushed > 0:
             # 커밋만 하고 푸시하지 않은 채 남은 것 — GitHub 에는 아직 없다
             st.warning(f"⬆️ GitHub 에 아직 올리지 않은 커밋 {info.unpushed}개")
-            if st.button("🚀 지금 푸시", use_container_width=True, key="concept_push_pending"):
+            if st.button("🚀 지금 푸시", width="stretch", key="concept_push_pending"):
                 _rerun_with(push_messages(repo, subdir, root))
-        if st.button("⬇️ 최신 받기 (git pull --rebase)", use_container_width=True, key="concept_pull"):
+        if st.button("⬇️ 최신 받기 (git pull --rebase)", width="stretch", key="concept_pull"):
             sync = cat.git_sync(repo, root)
             refresh_git()
             _rerun_with(sync_messages(sync) or [("success", "이미 최신입니다.")])
@@ -322,11 +322,11 @@ def ai_panel(ctx: CatalogContext) -> None:
                        + " · ".join(f"{STATUS_ICON[s]} {counts[s]}" for s in STATUS_ICON)
                        + (f" · {UNCHECKED} {counts['?']}" if counts["?"] else "")
                        + " — '없음·일부'가 앱 성능을 더 올릴 수 있는 후보입니다.")
-            st.dataframe(rows, hide_index=True, use_container_width=True)
+            st.dataframe(rows, hide_index=True, width="stretch")
         with t2:
             st.caption("모델 구조·서빙·GPU 커널은 그 기술을 쓴 모델·서빙을 고르는 것으로만 효과가 있고, "
                        "가중치 학습·모델 내부 분석·연구는 API 로 부르는 앱에서 적용할 수 없습니다.")
-            st.dataframe([{"항목": e.name, "태그": e.tag} for e in model], hide_index=True, use_container_width=True)
+            st.dataframe([{"항목": e.name, "태그": e.tag} for e in model], hide_index=True, width="stretch")
 
 
 # ─── 📜 적용된 프롬프트 ─────────────────────────────────────────────────
@@ -604,12 +604,12 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
                        + " 들을 수 있습니다.")
             c1, c2, c3 = st.columns(3)
             c1.download_button("⬇ MP3 받기", data=data, file_name=mp3_path.name, mime="audio/mpeg",
-                               key=f"listen_dl_{rid}", use_container_width=True)
-            if c2.button("🔁 다른 음성 모델·목소리로 다시 만들기", key=f"listen_revoice_{rid}", use_container_width=True,
+                               key=f"listen_dl_{rid}", width="stretch")
+            if c2.button("🔁 다른 음성 모델·목소리로 다시 만들기", key=f"listen_revoice_{rid}", width="stretch",
                          help="대본은 그대로 두고 음성만 지웁니다 — 모델이나 목소리를 고른 뒤 '음성 만들기'를 누르면 됩니다."):
                 mp3_path.unlink(missing_ok=True)
                 st.rerun()
-            if c3.button("📝 대본부터 다시 만들기", key=f"listen_reset_{rid}", use_container_width=True):
+            if c3.button("📝 대본부터 다시 만들기", key=f"listen_reset_{rid}", width="stretch"):
                 mp3_path.unlink(missing_ok=True)
                 json_path.unlink(missing_ok=True)
                 st.rerun()
@@ -645,7 +645,7 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
                        + "\n".join(f"- {w}" for w in saved.warnings))
         _show_script(saved)
         c1, c2 = st.columns(2)
-        if c1.button(f"🔊 음성 만들기 (2/2 · 약 ${usd:.3f} 추정)", key=f"listen_tts_{rid}", type="primary", use_container_width=True):
+        if c1.button(f"🔊 음성 만들기 (2/2 · 약 ${usd:.3f} 추정)", key=f"listen_tts_{rid}", type="primary", width="stretch"):
             try:
                 with st.spinner("음성 만드는 중… (조각마다 몇 초씩, 보통 1분 안)"), usage.scope(
                         team_id=run.get("team_id", ""), run_id=rid, purpose="듣기용 MP3 음성"):
@@ -658,7 +658,7 @@ def listen_panel(entry: str, run: dict, folder: Path, models, on_calls, category
             on_calls(run)
             if not error:
                 st.rerun()
-        if c2.button("📝 대본 다시 쓰기", key=f"listen_rewrite_{rid}", use_container_width=True):
+        if c2.button("📝 대본 다시 쓰기", key=f"listen_rewrite_{rid}", width="stretch"):
             json_path.unlink(missing_ok=True)
             st.rerun()
         if error:
@@ -817,9 +817,9 @@ def git_panel(ctx: CatalogContext, key: str, message: str) -> None:
     st.caption("📝 아직 커밋하지 않은 변경이 있습니다 — '🚀 커밋 후 푸시'를 누르면 커밋과 GitHub 업로드를 한 번에 합니다."
                if pending else "커밋하지 않은 변경 없음")
     c1, c2 = st.columns(2)
-    c1.button("💾 커밋만", use_container_width=True, key=f"commit_{key}", disabled=not pending,
+    c1.button("💾 커밋만", width="stretch", key=f"commit_{key}", disabled=not pending,
               on_click=_commit_clicked, args=(ctx, key, False))
-    c2.button("🚀 커밋 후 GitHub 에 푸시", type="primary", use_container_width=True, key=f"push_{key}",
+    c2.button("🚀 커밋 후 GitHub 에 푸시", type="primary", width="stretch", key=f"push_{key}",
               on_click=_commit_clicked, args=(ctx, key, True))
 
 

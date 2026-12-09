@@ -137,7 +137,7 @@ def _toggle_open(course_id: str) -> None:
 
 def _table(rows: list[dict]) -> None:
     """번호 칸 없는 표."""
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.dataframe(rows, hide_index=True, width="stretch")
 
 
 def _short(text: str, n: int = 40) -> str:
@@ -163,7 +163,7 @@ def courses_panel(ctx: Ctx) -> None:
     for col, kind in ((n1, "career"), (n2, "hobby")):
         team_id = learning.TEAM_OF_KIND[kind]
         if team_id in ctx.teams_by_id:
-            col.button(f"➕ {learning.KINDS[kind]} 선생님 만들기", key=f"edu_new_{kind}", use_container_width=True,
+            col.button(f"➕ {learning.KINDS[kind]} 선생님 만들기", key=f"edu_new_{kind}", width="stretch",
                        on_click=open_task, args=(ctx, team_id, "create_tutor"))
     st.caption(NOTICE)
 
@@ -181,9 +181,9 @@ def course_card(ctx: Ctx, course: learning.Course) -> None:
         nu = learning.next_unit(course)
         info.caption(f"다음 단원: {nu.id} · {nu.week}주차 · {nu.title}" if nu else "🎉 모든 단원을 끝냈습니다")
         for label, task_id in [("💬 질문", "ask"), ("📝 퀴즈", "quiz"), *QUICK_TASKS.get(course.kind, [])]:
-            acts.button(label, key=f"edu_{task_id}_{course.id}", use_container_width=True,
+            acts.button(label, key=f"edu_{task_id}_{course.id}", width="stretch",
                         on_click=pick_course, args=(ctx, course.id, course.team_id, task_id))
-        acts.button("접기" if is_open else "📖 자세히", key=f"edu_open_{course.id}", use_container_width=True,
+        acts.button("접기" if is_open else "📖 자세히", key=f"edu_open_{course.id}", width="stretch",
                     on_click=_toggle_open, args=(course.id,))
         if is_open:  # 📖 자세히 — 카드 안 전체 너비로 (표가 좁아지지 않게)
             st.divider()
@@ -249,7 +249,7 @@ def course_detail(ctx: Ctx, course: learning.Course) -> None:
     c1, c2 = st.columns([2, 1])
     c1.selectbox("수준 직접 바꾸기", learning.LEVEL_IDS, index=learning.level_index(course.level), key=lv_key,
                  format_func=lambda lv: learning.level_label(lv, course.language))
-    c2.button("수준 바꾸기", key=f"edu_level_go_{course.id}", use_container_width=True,
+    c2.button("수준 바꾸기", key=f"edu_level_go_{course.id}", width="stretch",
               help="수준을 바꾸면 선생님 말투·난이도와 남은(안 끝낸) 커리큘럼을 그 수준에 맞게 다시 만듭니다 (모델 1회). 끝낸 단원은 그대로 남습니다.",
               on_click=_manual_level, args=(ctx, course.id, lv_key))
     if course.level_history:

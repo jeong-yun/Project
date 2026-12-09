@@ -139,14 +139,14 @@ def preview(run: dict, final_text: str) -> None:
         tabs = st.tabs(labels)
         for tab, (label, png) in zip(tabs, out["pngs"]):
             with tab:
-                st.image(png, caption=f"{label} 평면도 (치수 m, 벽 중심선 기준)", use_container_width=True)
+                st.image(png, caption=f"{label} 평면도 (치수 m, 벽 중심선 기준)", width="stretch")
         if out["has_3d"]:
             with tabs[-1]:
                 if "figure" not in out:
                     from core import floorplan_3d
 
                     out["figure"] = floorplan_3d.plotly_figure(layout)
-                st.plotly_chart(out["figure"], use_container_width=True, key=f"plan3d_{rid}")
+                st.plotly_chart(out["figure"], width="stretch", key=f"plan3d_{rid}")
                 st.caption("마우스로 돌리기·확대 · 지붕 없는 모형(위에서 안을 봄) · 회색 = 벽, 베이지 = 바닥판")
                 for note in out["notes"]:
                     st.caption(f"🖨 {note}")
@@ -159,7 +159,7 @@ def preview(run: dict, final_text: str) -> None:
             suffix = "." + name.rsplit(".", 1)[-1]
             cols[i % 4].download_button(f"⬇ {name}", data=data, file_name=f"design_{rid[:8]}_{name}",
                                         mime=MIME.get(suffix, "application/octet-stream"), key=f"dlplan_{rid}_{name}",
-                                        use_container_width=True)
+                                        width="stretch")
         st.caption("DXF 는 레이어(A-WALL·A-DOOR·A-GLAZ·A-ROOM·A-TEXT·A-DIMS)와 층별 시트로 나뉘어 있습니다. "
                    "다음에 고칠 때는 layout.json(또는 이 DXF)을 '✏️ 도면 수정·층 추가'에 첨부하세요.")
 
@@ -177,7 +177,7 @@ def candidate_tabs(out: dict, rid: str) -> None:
             st.caption(f"점수 {c['score']:g} · {status} · 경고 {len(rep.warnings)}건")
             cols = st.columns(min(len(c["pngs"]), 2))
             for i, (label, png) in enumerate(c["pngs"]):
-                cols[i % len(cols)].image(png, caption=f"후보안 {c['label']} · {label}", use_container_width=True)
+                cols[i % len(cols)].image(png, caption=f"후보안 {c['label']} · {label}", width="stretch")
             for floor_label, m in rep.metrics.items():
                 st.caption(metrics_line(floor_label, m))
             if c["label"] == out["adopted"]:
