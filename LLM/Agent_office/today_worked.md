@@ -3034,7 +3034,7 @@
 - 배경: GitHub Dependabot PR #6(`21964e2`) 이 `streamlit <1.68` · `folium <2` · `google-genai <4` 와 함께 Windows `arrow.dll` 접근 위반(`0xc0000005`) 때문에 `<20` 으로 묶어 둔 `pyarrow` 까지 `<27`(`26.0.1`) 로 올리려 했다. 또한 `google-genai 3.x` 소스를 확인하니 Developer API 기본 버전이 `v1beta` → `v1` 으로 바뀌어, `v1beta` 를 명시한 `core/listen.py` 와 달리 `core/music.py` `_genai_client` 는 기본 `v1` 을 타는 구조였다.
 - 작업:
   - `core/music.py`: `_genai_client` 의 `types.HttpOptions` 에 `api_version="v1beta"` 명시 (`google-genai 3.x` 에서도 Lyria `interactions.create` 가 `v1beta` 경로를 쓰도록 고정).
-  - `requirements.txt`: 검증한 `streamlit>=1.61,<1.68` · `folium>=0.20,<2` · `google-genai>=2.11,<4` 로 상한 상향, `pyarrow>=19,<20` 은 유지.
+  - `requirements.txt`: 검증한 `streamlit>=1.61,<1.68` · `folium>=0.20,<2` · `google-genai>=2.11,<4` 로 상한 상향, `pyarrow>=19,<20` 은 유지. 같은 날 출시된 `manifold3d 4.0.0` 이 `FillRule` 을 제거해 CI(`check/main`)에서 `core/floorplan_3d.py` 가 깨진 것을 잡아 `manifold3d>=3.0,<4`(3.5.5 검증) 상한 추가.
   - `.github/dependabot.yml`: `ignore` 에 `pyarrow` (`versions: [">=20"]`) 추가해 Windows 크래시 위험이 있는 `pyarrow` 상한 상향 PR 이 다시 열리지 않게 방지.
   - `results/review_1110/남은_할_일.md`: GitHub 점검 기반 추가 업데이트 1~5순위 로드맵 정리.
 - 테스트: 실패하는 테스트 먼저(`tests/test_music.py::test_genai_client_pins_v1beta_for_interactions`) 확인 → 수정 후 임시 격리 패키지 환경(`streamlit 1.67.0` · `folium 1.0.0` · `google-genai 3.6.1` · `pyarrow 19.0.1`)에서 관련 6개 파일 153건 통과 → `.venv` 에 3개 패키지 반영(`pip check` 이상 없음) 후 Agent Office 전체 **1,670 통과**(11분 1초, 실패 0, 건너뜀 1, 경고 0). 격리 모의 서버(`127.0.0.1:8520`) 실제 브라우저에서 메인 화면 및 국내 여행 팀 `folium 1.0.0` 강릉 1박 2일 경로 지도(6개 종류별 기호 마커·AntPath 점선·▶ 시간 재생·범례·방문지 표) 렌더링 정상 확인(`stException` 0건).
