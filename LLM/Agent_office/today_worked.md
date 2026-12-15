@@ -3051,6 +3051,24 @@
 - 확인 못 한 것: `streamlit 1.68+` 은 아직 출시/설치 검증 전이라 상한 `<1.68` 유지.
 - 다음 할 일: 이번 `deps-pr6-compat` 브랜치 변경 커밋·푸시 및 GitHub PR #6 정리 여부 결정, 이어서 3순위(`checkpoints.db` 정리 정책 · LangGraph `1.3` 엄격 모드 대비) 진행.
 
+## 2026-12-14
+
+**🔒 LangGraph 체크포인트 msgpack 허용 목록 잠금 및 `checkpoints.db` 자동 정리 정책 (`core/workflow.py`, `core/storage.py`, `app.py`)**
+- 배경:
+  - 실제 `data/checkpoints.db` 를 `SqliteSaver` 로 읽으면 `JsonPlusSerializer` 가 `DesiredState`, `WebContext`, `AgentAnswer`, `HumanDecision`, `Lesson`, `CleanupProposal`, `ToolResult` 7종에 대해 `'Deserializing unregistered type ... This will be blocked in a future version'` 경고를 내고, `LANGGRAPH_STRICT_MSGPACK=true` 가 기본이 되면 `saved_quick(get_checkpointer(), ...)` 처럼 체크포인터를 직접 읽는 곳에서 차단되는 구조였다. 또한 기본값(`allowed_msgpack_modules=True`)에서는 `with_allowlist` 가 그대로 `self` 를 돌려주어 허용 목록 밖 임의 클래스 역직렬화도 막지 못했다.
+  - 채택·반려 결정(`submit_decision`) 뒤 `runs.db` 에는 기록을 남기면서 `checkpoints.db` 의 스레드는 지우지 않아, 34개 스레드(완료 32개 + `runs.db` 에서 지워진 고아 2개, 체크포인트 263행·writes 1,312행)가 `51.29 MB`(`checkpoints.db` 47.01 MB + WAL 4.27 MB, `runs.db` 6.97 MB 의 7.3배)까지 쌓여 있었다.
+- 작업:
+  - `core/workflow.py`: `OfficeState` 의 커스텀 모델·메시지 타입 25종을 `CHECKPOINT_ALLOWLIST` 로 명시하고 `make_checkpointer` 가 `JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_ALLOWLIST)` 를 쓰도록 변경. 결정이 끝났거나 `runs.db` 에 없는 고아 스레드를 지우고 빈 페이지가 `min_vacuum_bytes`(기본 1 MB) 이상일 때 `PRAGMA wal_checkpoint(TRUNCATE)` → `VACUUM` → `PRAGMA wal_checkpoint(TRUNCATE)` 로 본체와 WAL 용량을 함께 회수하는 `cleanup_checkpoints` 추가.
+  - `core/storage.py`: 결정이 아직 안 난 실행 ID 만 돌려주는 `Storage.undecided_run_ids()` 추가.
+  - `app.py`: 서버 시작 시(`get_storage`) `cleanup_checkpoints(get_checkpointer(), storage.undecided_run_ids())` 로 과거 완료·고아 체크포인트를 정리하고, 화면에서 채택·반려 결정을 마치면(`submit_decision`) 즉시 `delete_thread(run["run_id"])` 로 중간 체크포인트를 비우도록 연결.
+- 기술: `conn.in_transaction` 확인 뒤 `commit()` → `VACUUM` → 사후 `wal_checkpoint(TRUNCATE)` 순서로 Python 3.11·3.13 의 트랜잭션 중 `VACUUM` 오류와 WAL 파일 잔류 비대화를 함께 방지.
+- 테스트: 실패하는 테스트 3건(`test_feedback.py` 2건, `test_quick_answer.py` 1건) 먼저 확인 → 구현 후 통과 → `LANGGRAPH_STRICT_MSGPACK=true` 를 켠 상태로 Agent Office 전체 **1,674 통과**(11분 10초, 실패 0, 건너뜀 1) 및 격리 모의 서버 실제 브라우저에서 복원 → 채택 → 체크포인트 0행 즉시 정리 확인(`stException` 0건, 콘솔 msgpack 경고 0건).
+- 성과 (같은 PC · 실제 `data/checkpoints.db` 격리 복사본 3회 반복 중앙값, 원본 미수정):
+  - 과거 체크포인트 263개(34개 스레드) `LANGGRAPH_STRICT_MSGPACK=true` 복원 시 미등록/차단 경고 **7종 → 0건**, 허용 목록 밖 임의 Pydantic 클래스 역직렬화 차단 확인.
+  - `checkpoints.db + wal` 총 용량 **`51.29 MB` (`53,777,952 B`) → `20.0 KB` (`20,480 B`, −99.96%, `51.27 MB` 절감)**, 최초 정리+`VACUUM` 소요 시간 중앙값 **`163.44 ms`** (`[164.04, 162.98, 163.44] ms`), 이미 정리된 상태의 재시작 점검 중앙값 **`0.072 ms`** (`[0.072, 0.068, 0.102] ms`).
+- 확인 못 한 것: 사용자의 실제 실행 폴더(`Project_run`) 및 원본 `LLM/Agent_office/data/checkpoints.db` 는 건드리지 않음(다음번에 갱신된 앱을 처음 켤 때 자동 정리됨).
+- 다음 할 일: 이번 변경 커밋·푸시 여부 확인 후 새 2순위(GitHub PR #7 `streamlit 1.68` · PR #1 `setup-python 7.1` · PR #2 정리 + 미포함 테스트 131건 CI 통합) 진행.
+
 ## 누적 요약
 
 - **핵심 역량 키워드**: Multi-Agent System(Supervisor 패턴), LangGraph(Human-in-the-loop·interrupt·체크포인트), LangChain, LLM-as-a-Judge(심각도 등급·Best-of-N), Self-Correction, 평가 하네스(PRM/ORM), RLVR 응용 결정론적 검증, Multi-LLM Orchestration(OpenAI · Anthropic · Google · Upstage · 무료 모델 FreeLLMAPI · Claude 구독 CLI), 계층형 모델 거버넌스(팀원별 모델 선택·상하 관계 상한·대안 상한), 장애 대응(재시도·폴백·쿨다운), 동시성(의존성 스케줄링·provider 세마포어), 멀티모달(비전·오디오 이해), 생성 오디오(Gemini Lyria) + DSP 후처리(pedalboard·LUFS), CAD/BIM(shapely·ezdxf·trimesh·IFC), 제약 최적화(OR-Tools CP-SAT), Prompt Engineering(Desired State·CoT·Few-shot), Streamlit, Git 자동화, LLM 비용 관측(토큰·추정 비용·키별 집계), 설정 기반(Config-driven) 설계, pytest 모의 모델 테스트

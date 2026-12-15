@@ -284,6 +284,12 @@ class Storage:
                 continue
         return out
 
+    def undecided_run_ids(self) -> set[str]:
+        """아직 최종 결정(채택·반려)이 끝나지 않아 체크포인트를 남겨 두어야 하는 실행 id 집합."""
+        placeholders = ",".join("?" * len(DECIDED))
+        rows = self._execute(f"SELECT id FROM runs WHERE status NOT IN ({placeholders})", DECIDED)
+        return {r["id"] for r in rows}
+
     def purge_undecided(self, older_than_hours: float) -> list[str]:
         """결정 없이 남은 오래된 실행을 삭제하고, 삭제한 id 목록을 반환 (체크포인트도 지우도록)."""
         cutoff = (datetime.now() - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")

@@ -105,11 +105,59 @@ class OfficeState(TypedDict, total=False):
     quick: bool  # ⚡ 빠른 답 — 팀장 혼자 한 번 (맨 위 설명)
 
 
+CHECKPOINT_TYPES: tuple[type, ...] = (
+    DesiredState,
+    WebContext,
+    search.SearchResult,
+    search.SourcePage,
+    ToolResult,
+    AgentAnswer,
+    HumanDecision,
+    Lesson,
+    CleanupProposal,
+    step_mode.DirectionOption,
+)
+
+
+def _checkpoint_allowlist() -> tuple[tuple[str, ...], ...]:
+    """체크포인트(msgpack)에서 복원을 허용할 OfficeState·메시지 타입 목록 (그 밖의 임의 클래스는 차단)."""
+    from langchain_core import messages as lc_messages
+
+    allowed: set[tuple[str, ...]] = {(cls.__module__, cls.__name__) for cls in CHECKPOINT_TYPES}
+    for name in (
+        "BaseMessage", "BaseMessageChunk", "HumanMessage", "HumanMessageChunk", "AIMessage", "AIMessageChunk",
+        "SystemMessage", "SystemMessageChunk", "ChatMessage", "ChatMessageChunk", "ToolMessage", "ToolMessageChunk",
+        "FunctionMessage", "FunctionMessageChunk", "RemoveMessage",
+    ):
+        cls = getattr(lc_messages, name, None)
+        if cls is not None:
+            allowed.add((cls.__module__, cls.__name__))
+    try:
+        from langgraph.graph import _serde as lg_serde
+
+        allowed |= lg_serde.build_serde_allowlist(schemas=[OfficeState])
+    except Exception:  # noqa: BLE001 — 내부 헬퍼 경로가 바뀌어도 위의 명시 목록으로 동작한다
+        pass
+    return tuple(sorted(allowed))
+
+
+CHECKPOINT_ALLOWLIST = _checkpoint_allowlist()
+
+
+def _checkpoint_serde():
+    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_ALLOWLIST)
+
+
 def make_checkpointer(db_path):
     """사람 결정 대기 상태를 저장할 체크포인터. 서버를 재시작해도 이어서 진행할 수 있도록 SQLite 를 쓴다.
 
+    OfficeState 에 쓰는 타입만 msgpack 허용 목록으로 고정해, 향후 LangGraph 엄격 모드(LANGGRAPH_STRICT_MSGPACK=true)에서도
+    경고·차단 없이 읽히고 허용 목록 밖 임의 객체 역직렬화는 막는다.
     langgraph-checkpoint-sqlite 가 없으면 메모리 체크포인터로 대체 (서버 재시작 시 대기 상태 소실).
     """
+    serde = _checkpoint_serde()
     try:
         import sqlite3
 
@@ -117,9 +165,66 @@ def make_checkpointer(db_path):
     except ImportError:
         from langgraph.checkpoint.memory import MemorySaver
 
-        return MemorySaver()
+        return MemorySaver(serde=serde)
     # Streamlit 은 매 실행을 다른 스레드에서 돌리므로 check_same_thread=False
-    return SqliteSaver(sqlite3.connect(str(db_path), check_same_thread=False))
+    return SqliteSaver(sqlite3.connect(str(db_path), check_same_thread=False), serde=serde)
+
+
+def cleanup_checkpoints(checkpointer, keep_thread_ids, min_vacuum_bytes: int = 1_048_576) -> dict:
+    """결정이 끝났거나 runs.db 에 없는 고아 스레드의 체크포인트를 지우고, 빈 페이지가 쌓였으면 파일 용량을 회수한다."""
+    keep = {str(tid) for tid in keep_thread_ids}
+    conn = getattr(checkpointer, "conn", None)
+    if conn is None:
+        store = getattr(checkpointer, "storage", None)
+        existing = set(store.keys()) if isinstance(store, dict) else set()
+        stale = sorted(existing - keep)
+        for tid in stale:
+            if hasattr(checkpointer, "delete_thread"):
+                checkpointer.delete_thread(tid)
+        return {"deleted_threads": len(stale), "kept_threads": len(existing) - len(stale), "freed_bytes": 0, "vacuumed": False}
+
+    if hasattr(checkpointer, "setup"):
+        checkpointer.setup()
+    lock = getattr(checkpointer, "lock", None)
+
+    def _query_threads() -> set[str]:
+        rows = conn.execute("SELECT DISTINCT thread_id FROM checkpoints UNION SELECT DISTINCT thread_id FROM writes").fetchall()
+        return {str(r[0]) for r in rows}
+
+    existing = _query_threads() if lock is None else _with_lock(lock, _query_threads)
+    stale = sorted(existing - keep)
+    for tid in stale:
+        checkpointer.delete_thread(tid)
+
+    def _maybe_vacuum() -> tuple[int, bool]:
+        page_size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        free_pages = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+        free_bytes = page_size * free_pages
+        should_vacuum = min_vacuum_bytes >= 0 and (
+            (min_vacuum_bytes > 0 and free_bytes >= min_vacuum_bytes)
+            or (min_vacuum_bytes == 0 and (bool(stale) or free_bytes > 0))
+        )
+        if not should_vacuum:
+            return free_bytes, False
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return free_bytes, True
+
+    free_bytes, vacuumed = _maybe_vacuum() if lock is None else _with_lock(lock, _maybe_vacuum)
+    return {
+        "deleted_threads": len(stale),
+        "kept_threads": len(existing) - len(stale),
+        "freed_bytes": free_bytes,
+        "vacuumed": vacuumed,
+    }
+
+
+def _with_lock(lock, fn):
+    with lock:
+        return fn()
 
 
 def build_office_graph(

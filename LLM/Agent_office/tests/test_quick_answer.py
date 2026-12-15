@@ -381,6 +381,61 @@ def test_app_restores_a_waiting_quick_answer_as_quick(tmp_path, monkeypatch, org
         st.cache_resource.clear()
 
 
+def test_app_cleans_stale_checkpoints_on_start_and_after_decision(tmp_path, monkeypatch, org, ranks, team, models, use_script):
+    """앱 시작 시 이미 끝났거나 runs.db 에 없는 체크포인트를 정리하고, 화면에서 채택 결정을 내리면 그 스레드의 체크포인트도 즉시 지운다."""
+    import sqlite3
+    from pathlib import Path
+
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    from core.schemas import HumanDecision
+    from core.workflow import make_checkpointer
+
+    data = tmp_path / "data"
+    data.mkdir()
+    use_script(full_script())
+    cp = make_checkpointer(data / "checkpoints.db")
+    graph = build_office_graph(org, ranks, team, models, SETTINGS, CRITIC_ON, checkpointer=cp)
+    for tid in ("done_old", "orphan_old", "waiting_now"):
+        events = list(stream_office(graph, org, "HBF 가 뭐야?", org.id, thread_id=tid, quick=True))
+    cp.conn.close()
+
+    saved = Storage(data / "runs.db")
+    saved.create_run("done_old", "general", org.id, "옛 질문")
+    saved.save_decision("done_old", HumanDecision(action="adopt", adopted_node_id=org.id, final_answer="옛 답"))
+    saved.create_run("waiting_now", "general", org.id, "HBF 가 뭐야?")
+    saved.save_steps("waiting_now", [p for k, p in events if k == "step"], "awaiting_human")
+
+    def db_threads() -> set[str]:
+        with sqlite3.connect(data / "checkpoints.db") as c:
+            return {r[0] for r in c.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()}
+
+    assert db_threads() == {"done_old", "orphan_old", "waiting_now"}
+
+    monkeypatch.setenv("AGENT_OFFICE_DATA_DIR", str(data))
+    monkeypatch.setenv("AGENT_OFFICE_RESULTS_DIR", str(tmp_path / "results"))
+    st.cache_resource.clear()
+    try:
+        at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=90)
+        at.query_params["team"] = "general"
+        at.query_params["view"] = "team"
+        at.session_state["office_view"] = "chart"
+        at.run()
+        assert not at.exception, at.exception
+        # 시작 시 완료(done_old)·고아(orphan_old) 스레드는 정리되고, 결정 대기(waiting_now)만 남는다
+        assert db_threads() == {"waiting_now"}
+
+        # 화면에서 '✅ 이 안으로 채택' 제출 → runs.db 에는 adopted 로 남고 checkpoints.db 에서는 즉시 비워진다
+        adopt_btn = next(b for b in at.button if "이 안으로 채택" in b.label)
+        adopt_btn.click().run()
+        assert not at.exception, at.exception
+        assert saved.get_run("waiting_now")["status"] == "adopted"
+        assert db_threads() == set()
+    finally:
+        st.cache_resource.clear()
+
+
 def test_quick_free_question_scope_check_calls(models, use_script):
     """2-12 — 팀을 직접 고른 자유 질문을 ⚡ 빠른 답으로: 범위 확인은 낱말로 분명하면 모델 0번, 애매할 때만 부서장 1번.
     애매한 질문은 대부분 다른 팀 질문이라 이 1번이 엉뚱한 팀이 받는 일을 막는다 → 빠른 답에서도 줄이지 않는다 (today_worked 2026-11-17)."""

@@ -141,3 +141,95 @@ def test_human_decision_resume_saves_and_injects_lessons(org, ranks, team, model
     list(stream_office(graph, org, "다음 질문", "am_action", thread_id="run-2", brief=BRIEF))
     assert any("사원 교훈" in p for p in script.prompts("text"))
     assert any("대리 교훈" in p for p in script.prompts("ReviewResult"))
+
+
+from pydantic import BaseModel
+
+
+class _UnlistedPayload(BaseModel):
+    secret: str = "x"
+
+
+def test_make_checkpointer_locks_msgpack_allowlist_without_warnings(org, ranks, team, models, storage, tmp_path, use_script, monkeypatch):
+    """make_checkpointer 는 OfficeState 타입만 명시 허용해 미등록 타입 경고를 내지 않고, 엄격 모드(STRICT_MSGPACK)에서도 그대로 읽히며 비허용 클래스는 차단한다."""
+    import logging
+    import langgraph.checkpoint.serde.jsonplus as jp
+    from core.brief import DesiredState
+    from core.workflow import saved_quick
+
+    monkeypatch.setattr(jp._lg_msgpack, "STRICT_MSGPACK_ENABLED", True)
+    use_script(Script(text="초안", ReviewResult=make_review(answer="보완안"), LessonSet=LessonSet(lessons=[
+        Lesson(agent_id="staff_case", kind="improve", lesson="사원 교훈"),
+    ])))
+    cp_path = tmp_path / "cp.db"
+    cp = make_checkpointer(cp_path)
+    graph = build_office_graph(org, ranks, team, models, SETTINGS, NO_CRITIC, storage=storage, checkpointer=cp)
+    list(stream_office(graph, org, "질문", "am_action", thread_id="strict-1", brief=BRIEF, quick=True))
+    cp.conn.close()
+
+    jp._warned_unregistered_types.clear()
+    jp._warned_blocked_types.clear()
+    seen: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: seen.append(record.getMessage())
+    logger = logging.getLogger(jp.__name__)
+    logger.addHandler(handler)
+    try:
+        reopened = make_checkpointer(cp_path)
+        assert saved_quick(reopened, "strict-1") is True
+        reopened_graph = build_office_graph(org, ranks, team, models, SETTINGS, NO_CRITIC, storage=storage, checkpointer=reopened)
+        snap = reopened_graph.get_state({"configurable": {"thread_id": "strict-1"}}).values
+        assert isinstance(snap["brief"], DesiredState) and snap["brief"].goal == BRIEF.goal
+        assert snap["steps"] and snap["steps"][0].content == "초안"
+        assert not [m for m in seen if "unregistered type" in m or "Blocked deserialization" in m], seen
+
+        # 허용 목록에 없는 임의 파이썬 클래스는 STRICT 환경 변수가 꺼져 있어도 역직렬화가 차단되어야 한다
+        monkeypatch.setattr(jp._lg_msgpack, "STRICT_MSGPACK_ENABLED", False)
+        guarded = make_checkpointer(tmp_path / "guarded.db")
+        raw_payload = jp.JsonPlusSerializer(allowed_msgpack_modules=True).dumps_typed({"bad": _UnlistedPayload(secret="boom")})
+        loaded = guarded.serde.loads_typed(raw_payload)
+        assert not isinstance(loaded.get("bad"), _UnlistedPayload)
+        reopened.conn.close()
+        guarded.conn.close()
+    finally:
+        logger.removeHandler(handler)
+
+
+def test_cleanup_checkpoints_deletes_decided_and_orphan_threads_and_vacuums(org, ranks, team, models, tmp_path, use_script):
+    """채택·반려로 끝난 스레드와 runs.db 에 없는 고아 스레드만 체크포인트에서 지우고, 결정 대기 스레드는 보존하며 디스크 용량을 회수한다."""
+    from core.workflow import cleanup_checkpoints
+
+    fat_text = "검증 근거 본문 " * 4000
+    use_script(Script(text=fat_text, ReviewResult=make_review(answer=fat_text)))
+    st_db = Storage(tmp_path / "runs.db")
+    cp_path = tmp_path / "checkpoints.db"
+    cp = make_checkpointer(cp_path)
+    graph = build_office_graph(org, ranks, team, models, SETTINGS, NO_CRITIC, storage=st_db, checkpointer=cp)
+
+    for tid in ("adopted_run", "orphan_run", "waiting_run"):
+        list(stream_office(graph, org, "질문", "am_action", thread_id=tid, brief=BRIEF))
+    st_db.create_run("adopted_run", team.id, "am_action", "질문 1")
+    st_db.save_decision("adopted_run", HumanDecision(action="adopt", adopted_node_id="am_action", final_answer="완료"))
+    st_db.create_run("waiting_run", team.id, "am_action", "질문 2")
+
+    assert st_db.undecided_run_ids() == {"waiting_run"}
+
+    def total_bytes() -> int:
+        return sum(p.stat().st_size for p in tmp_path.glob("checkpoints.db*") if p.is_file())
+
+    before_bytes = total_bytes()
+    stats = cleanup_checkpoints(cp, st_db.undecided_run_ids(), min_vacuum_bytes=0)
+    after_bytes = total_bytes()
+    cp.conn.close()
+
+    assert stats["deleted_threads"] == 2
+    assert stats["kept_threads"] == 1
+    assert stats["vacuumed"] is True
+    assert after_bytes < before_bytes * 0.6, (before_bytes, after_bytes)
+
+    again = make_checkpointer(cp_path)
+    assert again.get_tuple({"configurable": {"thread_id": "adopted_run"}}) is None
+    assert again.get_tuple({"configurable": {"thread_id": "orphan_run"}}) is None
+    assert again.get_tuple({"configurable": {"thread_id": "waiting_run"}}) is not None
+    again.conn.close()
+

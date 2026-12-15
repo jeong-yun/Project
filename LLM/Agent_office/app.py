@@ -96,8 +96,8 @@ from core.tasks import TaskInputError, build_request, store_uploads
 from core.exporter import MIME, export_adopted, list_results
 from core.route import CATEGORIES, RouteResult, build_route, map_html
 from core.workflow import (
-    WEB_SEARCH_TOOL, build_office_graph, make_checkpointer, restart_from, resume_step, resume_with_decision, saved_evidence,
-    saved_quick, stream_office,
+    WEB_SEARCH_TOOL, build_office_graph, cleanup_checkpoints, make_checkpointer, restart_from, resume_step,
+    resume_with_decision, saved_evidence, saved_quick, stream_office,
 )
 
 load_env()
@@ -183,10 +183,15 @@ def delete_thread(run_id: str) -> None:
 @st.cache_resource
 def get_storage() -> Storage:
     storage = Storage(DATA_DIR / settings.get("storage", {}).get("db_file", "runs.db"))
-    # 앱 시작 시: 사람 결정 없이 남은 오래된 실행(피드백 없는 불필요 기록) 정리
+    # 앱 시작 시: 사람 결정 없이 남은 오래된 실행(피드백 없는 불필요 기록)과 완료·고아 체크포인트 정리
     hours = settings.get("storage", {}).get("purge_undecided_after_hours", 1)
     for run_id in storage.purge_undecided(hours):
         delete_thread(run_id)
+    if (DATA_DIR / "checkpoints.db").exists():
+        try:
+            cleanup_checkpoints(get_checkpointer(), storage.undecided_run_ids())
+        except Exception:  # noqa: BLE001 — 체크포인트 정리가 실패해도 앱 시작을 막지 않는다
+            pass
     return storage
 
 
@@ -1542,6 +1547,7 @@ def submit_decision(run: dict, decision: HumanDecision) -> None:
         run["saved_files"] = save_adopted(run, decision)
     run.update(status="adopted" if decision.action == "adopt" else "rejected",
                decision=decision, lessons=lessons, merged=merged, cleanup=cleanup, notes=run["notes"] + notes)
+    delete_thread(run["run_id"])  # 결정·교훈까지 runs.db 에 저장했으므로 더 이상 쓰지 않는 중간 체크포인트를 비운다
 
 
 def render_final_and_decision(run: dict, run_key: tuple) -> None:
