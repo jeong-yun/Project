@@ -228,10 +228,12 @@ def test_invented_number_fails_sourced_number_passes():
 
 def test_percentages_computed_from_source_numbers_and_standard_names_pass():
     opts = {"career_source": SOURCE, "career_reference": JD}
-    text = cover({1: "분류 시간을 180분에서 45분으로 75% 줄였습니다. ISO 27001 과 Python 3.11 을 공부했고 3가지 원칙을 지킵니다. "
-                     "JD 의 3년 이상 요건을 압니다."}, summary([("분류", "180분에서 45분으로")]))
+    text = cover({1: "분류 시간을 180분에서 45분으로 75% 줄였습니다. ISO 27001, OWASP AIVSS 0.8, AIVSS 1.0, CVSS 4.0, BOD 26-04, "
+                     "Python 3.11 을 공부했고 3가지 원칙을 지킵니다. JD 의 3년 이상 요건을 압니다."}, summary([("분류", "180분에서 45분으로")]))
     assert check("career_facts", text, **opts).passed
     assert not check("career_facts", text.replace("75%", "80%"), **opts).passed
+    assert {"OWASP AIVSS", "AIVSS", "CVSS", "SSVC", "MAESTRO", "MITRE ATLAS"} <= set(
+        career.tech_terms("OWASP AIVSS 1.0 과 CVSS 4.0, SSVC, CSA MAESTRO, MITRE ATLAS 기준으로 점검"))
 
 
 def test_quotes_must_be_verbatim_and_evidence_required():

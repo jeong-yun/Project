@@ -282,13 +282,14 @@ def run_due(
             results.append(JobResult(job.id, "error", report=str(e), cost_usd=cost))
             continue
         pending = []
+        extra = {k: v for k, v in (out.get("audit") or {}).items() if k not in ("ts", "event", "job", "prev", "hash", "cost_usd", "pending")}
+        sys_meta = {k: extra[k] for k in ("models", "harness_commit") if k in extra}
         for act in out.get("actions", []):
             if gate(job.level, act.get("action", "")) == "approval":
                 rec = request_approval(audit, ts=now, job=job.id, action=act.get("action", ""), summary=act.get("summary", ""),
-                                       payload=act.get("payload"), level=job.level, team=job.team, task=job.task)
+                                       payload=act.get("payload"), level=job.level, team=job.team, task=job.task, **sys_meta)
                 pending.append({**act, "request_id": rec["request_id"]})
         cost = max(spent_today() - before, 0.0)
-        extra = {k: v for k, v in (out.get("audit") or {}).items() if k not in ("ts", "event", "job", "prev", "hash", "cost_usd", "pending")}
         audit.append("run_end", ts=now, job=job.id, cost_usd=round(cost, 4), pending=len(pending), **extra)
         results.append(JobResult(job.id, "done", report=out.get("report", ""), pending_approvals=pending, cost_usd=cost))
     return results

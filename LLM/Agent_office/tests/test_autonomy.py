@@ -116,3 +116,21 @@ def test_governance_team_skeleton_is_valid(ranks, models):
     req = build_request(team.tasks[0], {"framework": "ISMS-P", "evidence": "계정 검토: 연 1회"})
     assert "ISMS-P" in req.question and "점검 범위" not in req.question  # 비운 선택 입력 줄은 빠짐
     assert req.harness_options["required_keys"] == ["summary", "controls"]
+
+
+def test_run_due_propagates_assessed_system_metadata_to_approvals_and_run_end(audit):
+    class MetaRunner:
+        def __call__(self, job):
+            return {
+                "report": "r.md",
+                "actions": [{"action": "create_branch_with_patch", "summary": "IaC 패치"}],
+                "audit": {"models": ["openai:gpt-5.4"], "harness_commit": "abc1234"},
+            }
+
+    run_due(make_cfg(), MetaRunner(), audit, lambda: 0.0, NOW)
+    entries = {e["event"]: e for e in audit.entries()}
+    assert entries["approval_requested"]["models"] == ["openai:gpt-5.4"]
+    assert entries["approval_requested"]["harness_commit"] == "abc1234"
+    assert entries["run_end"]["models"] == ["openai:gpt-5.4"]
+    assert entries["run_end"]["harness_commit"] == "abc1234"
+    assert audit.verify() == (True, None)

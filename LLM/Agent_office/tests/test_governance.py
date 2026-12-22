@@ -272,6 +272,8 @@ def test_fake_model_autonomous_run_retries_until_validators_pass(tmp_path, model
     assert [r.status for r in results] == ["done"]
     assert end["harness_failed"] == [] and end["fabricated_ids"] == 0 and end["quote_mismatches"] == 0
     assert end["controls"] == 5 and end["unquoted_verdicts"] == 0 and end["seconds"] >= 0
+    assert end["models"] and all(":" in m for m in end["models"])
+    assert end["harness_commit"] and end["harness_commit"] != ""
     text = Path(results[0].report).read_text(encoding="utf-8")
     assert "미검증" not in text and "2.6.6" in text
     # 첫 결과의 지어낸 번호·지난주 값 인용이 하네스 피드백으로 팀장에게 돌아갔다

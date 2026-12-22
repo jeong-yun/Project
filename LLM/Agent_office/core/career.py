@@ -370,6 +370,7 @@ NAME_PREFIX = re.compile(
     r"(?:ISO|IEC|ISO/IEC|NIST|SP|CSF|CVE|CWE|RFC|Top|PCI|DSS|SOC|ISMS|ISMS-P|Python|Java|JDK|Windows|Ubuntu|CentOS|RHEL|Rocky|"
     r"IPv|HTTP|HTTPS|TLS|SSL|SHA|AES|RSA|Log4j|Spring|Vue|React|Angular|Node|PHP|Oracle|MySQL|PostgreSQL|Postgres|Kubernetes|"
     r"k8s|Office|Server|Level|Lv|Tier|Phase|Stage|Gen|OAuth|SAML|HTML|CSS|ES|Elasticsearch|Splunk|Kafka|Spark|Hadoop|CIS|OWASP|"
+    r"AIVSS|CVSS|SSVC|BOD|ASI|"
     r"GDPR|Web|v|Ver|Version|Win|Excel|Word|Hadoop|Airflow|Terraform|Ansible|Docker|SQL|GPT|Claude|Gemini|Llama|BERT|YOLO|"
     r"Unity|Unreal|Cisco|Juniper|Fortinet|FortiGate|Palo|Layer|L|IEEE|Wi-Fi|WiFi|USB|PCIe|DDR|Ryzen|Core|Xeon|Grade|Lv\.)"
     r"[\s\-]?$", re.I)
@@ -885,7 +886,7 @@ TECH_TERMS = (
     "Lambda", "CloudTrail", "GuardDuty", "IAM", "VPC", "EKS", "ECS", "Terraform", "Ansible", "Docker", "Kubernetes", "Helm",
     "GitHub Actions", "Jenkins", "GitLab", "CI/CD", "Linux", "Windows", "SIEM", "SOAR", "EDR", "XDR", "NDR", "IDS", "IPS", "WAF",
     "DLP", "PAM", "MFA", "SSO", "Zero Trust", "제로 트러스트", "IoC", "TTP", "MITRE ATT&CK", "ATT&CK", "Sigma", "YARA", "CVE",
-    "OWASP", "OWASP Top 10", "ISMS-P", "ISMS", "ISO/IEC 27001", "ISO 27001", "ISO/IEC 27701", "ISO/IEC 42001", "NIST CSF",
+    "OWASP", "OWASP Top 10", "OWASP AIVSS", "AIVSS", "CVSS", "SSVC", "MAESTRO", "MITRE ATLAS", "ISMS-P", "ISMS", "ISO/IEC 27001", "ISO 27001", "ISO/IEC 27701", "ISO/IEC 42001", "NIST CSF",
     "NIST CSF 2.0", "NIST AI RMF", "AI RMF", "EU AI Act", "GDPR", "개인정보보호법", "SOC 2", "PCI DSS", "CSPM", "CNAPP", "SBOM",
     "DevSecOps", "MLOps", "LLMOps", "LLM", "RAG", "LangChain", "LangGraph", "Streamlit", "FastAPI", "Django", "Flask", "React",
     "Tableau", "Power BI", "Excel", "Jupyter", "Git", "API", "REST", "GraphQL", "ETL", "ELT", "데이터 파이프라인", "데이터 거버넌스",

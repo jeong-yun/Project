@@ -77,7 +77,7 @@ def test_new_lessons_without_storage_or_without_a_saved_row_show_text_only(tmp_p
 
 
 def test_app_result_screen_has_the_switch_for_each_new_lesson(app_env, org, use_script, tmp_path):
-    """앱에서 채택 → 결과 화면의 새 교훈마다 '끄기'가 있고, 누르면 그 교훈이 꺼진다 (다음 업무 프롬프트에 들어가지 않는다)."""
+    """웹 검색이 켜진 실행의 결과 화면은 새 교훈을 기본 '꺼 둠(▶ 다시 켜기)'으로 보여 주고, 사람이 켜고 다시 끌 수 있다."""
     gate, draft_gate = app_env
     gate.set()
     draft_gate.set()
@@ -101,10 +101,16 @@ def test_app_result_screen_has_the_switch_for_each_new_lesson(app_env, org, use_
     at = _open().run()
     db = tmp_path / "data" / "runs.db"
     rows = Storage(db).list_lessons("general")
-    switches = [b for b in at.button if b.label == OFF]
-    assert rows and all(r["active"] for r in rows) and len(switches) == len(rows)
+    switches = [b for b in at.button if b.label == ON]
+    assert rows and all(not r["active"] for r in rows) and len(switches) == len(rows)
+    assert any("외부 자료" in c.value and "꺼 둔 채로 저장" in c.value for c in at.caption)
 
     at = switches[0].click().run()
     assert not at.exception, at.exception
-    assert sum(not r["active"] for r in Storage(db).list_lessons("general")) == 1
-    assert sum(b.label == ON for b in at.button) == 1 and sum(b.label == OFF for b in at.button) == len(rows) - 1
+    assert sum(bool(r["active"]) for r in Storage(db).list_lessons("general")) == 1
+    assert sum(b.label == OFF for b in at.button) == 1 and sum(b.label == ON for b in at.button) == len(rows) - 1
+
+    off_btn = next(b for b in at.button if b.label == OFF)
+    at = off_btn.click().run()
+    assert not at.exception, at.exception
+    assert all(not r["active"] for r in Storage(db).list_lessons("general"))

@@ -311,15 +311,17 @@ class Storage:
 
     # ─── lessons ─────────────────────────────────────────────────
 
-    def add_lessons(self, team_id: str, run_id: str | None, lessons: list[Lesson], hits: int = 1) -> list[int]:
+    def add_lessons(self, team_id: str, run_id: str | None, lessons: list[Lesson], hits: int = 1, active: bool = True) -> list[int]:
         """교훈을 넣고 새 번호(id)를 넣은 순서대로 돌려준다 (교훈 정리 제안이 '새 교훈'을 가리킬 때 쓴다).
-        hits: 같은 지시를 받은 횟수 — 겹치는 교훈을 합친 교훈이면 원래 교훈들의 횟수 합."""
+        hits: 같은 지시를 받은 횟수 — 겹치는 교훈을 합친 교훈이면 원래 교훈들의 횟수 합.
+        active: False 면 꺼 둔 채로 저장한다 (외부 자료를 읽은 실행의 새 교훈 — 사람이 확인하고 켤 때까지 프롬프트에 넣지 않음)."""
         now = _now()
+        on = int(bool(active))
         with closing(self._connect()) as conn, conn:
             ids = [
                 conn.execute(
-                    "INSERT INTO lessons (team_id, agent_id, run_id, kind, lesson, created_at, hits) VALUES (?,?,?,?,?,?,?)",
-                    (team_id, l.agent_id, run_id, l.kind, l.lesson, now, hits),
+                    "INSERT INTO lessons (team_id, agent_id, run_id, kind, lesson, active, created_at, hits) VALUES (?,?,?,?,?,?,?,?)",
+                    (team_id, l.agent_id, run_id, l.kind, l.lesson, on, now, hits),
                 ).lastrowid
                 for l in lessons
             ]

@@ -822,6 +822,14 @@ def build_office_graph(
         value = interrupt({"type": "human_decision", "root": state["root_id"]})
         return {"decision": HumanDecision.model_validate(value)}
 
+    def _has_external_input(state: OfficeState) -> bool:
+        """웹 검색·원문 크롤링·첨부 파일·외부 주소를 읽은 실행인가 (OWASP AIVSS CP:C 교훈 영속성 오염 방지용)."""
+        web = state.get("web")
+        if web and (web.results or web.pages):
+            return True
+        inputs = state.get("tool_inputs") or {}
+        return bool(attached_files(inputs) or inputs.get("web_results") or inputs.get("fetched"))
+
     def feedback_node(state: OfficeState, config: RunnableConfig) -> dict:
         decision: HumanDecision = state["decision"]
         # ⚡ 빠른 답을 고친 곳·코멘트 없이 결정했으면 교훈 모델이 더할 정보가 없다 (참여자 = 팀장 1명, 사람 지적 없음)
@@ -834,12 +842,17 @@ def build_office_graph(
         merged, cleanup = [], []
         if storage:
             run_id = config.get("configurable", {}).get("thread_id")
-            new_ids = dict(zip((l.agent_id for l in lessons), storage.add_lessons(team.id, run_id, lessons)))
-            # 새 교훈과 겹치거나 충돌하는 옛 교훈을 찾는다 — 겹치면 바로 합쳐 '피드백 N회 반복'으로 강조(원래 교훈은 끔),
-            # 충돌은 어느 쪽이 맞는지 사람만 알므로 바꾸지 않고 화면에서 고르게 한다
-            proposals, more = propose_cleanup(team, active_lessons(storage, team.id), names, models, new_ids, use_model=not plain)
-            merged, cleanup = absorb_duplicates(storage, proposals)
-            notes = [*notes, *more]
+            quarantined = not plain and _has_external_input(state)
+            new_ids = dict(zip((l.agent_id for l in lessons),
+                               storage.add_lessons(team.id, run_id, lessons, active=not quarantined)))
+            if quarantined:
+                notes = [*notes, "🔒 외부 자료(웹 검색·첨부·외부 주소)를 읽은 업무의 새 교훈은 확인 전까지 꺼 둔 채로 저장했습니다."]
+            else:
+                # 새 교훈과 겹치거나 충돌하는 옛 교훈을 찾는다 — 겹치면 바로 합쳐 '피드백 N회 반복'으로 강조(원래 교훈은 끔),
+                # 충돌은 어느 쪽이 맞는지 사람만 알므로 바꾸지 않고 화면에서 고르게 한다
+                proposals, more = propose_cleanup(team, active_lessons(storage, team.id), names, models, new_ids, use_model=not plain)
+                merged, cleanup = absorb_duplicates(storage, proposals)
+                notes = [*notes, *more]
         return {"lessons": lessons, "merged": merged, "cleanup": cleanup, "notes": notes}
 
     def stepwise(state: OfficeState) -> bool:

@@ -418,7 +418,11 @@ def render_new_lessons(team: Team, lessons: list, run_id: str, merged: list[Clea
     undone = st.session_state.get("merge_undone", set())
     absorbed = {p.new_id: p.merged_id for p in merged if _proposal_key(p) not in undone}
     if rows:
-        st.caption("교훈은 저장하자마자 켜집니다. 문장이 이상하면 ⏸ 끄기를 누르세요 — 지우지 않아 다시 켤 수 있고, 문장은 📚 교훈 관리에서 고칩니다.")
+        if all(not r["active"] for r in rows.values()):
+            st.caption("🔒 외부 자료(웹 검색·첨부·외부 주소)를 읽은 업무의 새 교훈은 확인 전까지 꺼 둔 채로 저장됩니다. "
+                       "문장을 확인하고 다음 업무에도 반영하려면 ▶ 다시 켜기를 누르세요 (문장 수정은 📚 교훈 관리).")
+        else:
+            st.caption("교훈은 저장하자마자 켜집니다. 문장이 이상하면 ⏸ 끄기를 누르세요 — 지우지 않아 다시 켤 수 있고, 문장은 📚 교훈 관리에서 고칩니다.")
     _show_flash(key)
     for lesson in lessons:
         row = rows.get(lesson.agent_id)

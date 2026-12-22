@@ -61,13 +61,22 @@ def make_runner(data_dir: Path, models=None):
             options.update(req.harness_options)
         run_id = f"auto-{job.id}-{datetime.now():%Y%m%d-%H%M%S}"
         final = None
+        steps = []
         with usage.scope(team_id=team.id, run_id=run_id, purpose="자율 실행"):
             for kind, payload in stream_office(graph, org, question, org.id, **kwargs):
-                if kind == "step" and payload.node_id == org.id and payload.kind != "plan":
-                    final = payload  # supervisor 가 마지막으로 올린 결과 = 최종 답변 (evals RunTrace.final 과 같음)
+                if kind == "step":
+                    steps.append(payload)
+                    if payload.node_id == org.id and payload.kind != "plan":
+                        final = payload  # supervisor 가 마지막으로 올린 결과 = 최종 답변 (evals RunTrace.final 과 같음)
         content = final.content if final else ""
         failed = [r.validator for r in (final.harness if final else []) if not r.passed]
-        audit_fields: dict = {"seconds": round(time.perf_counter() - started, 1), "harness_failed": failed}
+        models_used = list(dict.fromkeys(f"{s.model.provider}:{s.model.model}" for s in steps if getattr(s, "model", None)))
+        audit_fields: dict = {
+            "seconds": round(time.perf_counter() - started, 1),
+            "harness_failed": failed,
+            "models": models_used,
+            "harness_commit": iac_patch.base_commit() or "unknown",
+        }
         if "governance_evidence" in team.tools:  # 통제 번호·인용 측정값 (툴은 계산만, 호출 없음 — 실행 때와 같은 증적으로 다시 만든다)
             for t in run_tools(["governance_evidence"], question, kwargs.get("tool_inputs") or {}, model_cfg):
                 options = {**t.harness_options, **options}

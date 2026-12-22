@@ -3069,6 +3069,16 @@
 - 확인 못 한 것: 사용자의 실제 실행 폴더(`Project_run`) 및 원본 `LLM/Agent_office/data/checkpoints.db` 는 건드리지 않음(다음번에 갱신된 앱을 처음 켤 때 자동 정리됨).
 - 다음 할 일: 이번 변경 커밋·푸시 여부 확인 후 새 2순위(GitHub PR #7 `streamlit 1.68` · PR #1 `setup-python 7.1` · PR #2 정리 + 미포함 테스트 131건 CI 통합) 진행.
 
+## 2026-12-22
+
+**🛡️ OWASP AIVSS v1.0(2026-12-22 정식 발표) 기준 에이전틱 보안 소규모 하드닝 3종 (`core/storage.py`, `core/workflow.py`, `prompt_ui.py`, `core/autonomy.py`, `scripts/run_autonomous.py`, `core/career.py`)**
+- 배경: `OWASP AIVSS v1.0`(Agentic AI Vulnerability Scoring System V1.0) 및 `OWASP Agentic Top 10 (ASI01~ASI10)` 명세와 현재 `Agent Office` 아키텍처를 대조 점검. ① 외부 자료(`web_search`·첨부·외부 URL)를 읽은 실행에서 모델이 요약한 교훈(`Lesson`)이 승인 없이 `active=True` 로 저장되어 다음 세션 시스템 프롬프트에 자동 주입되면 `LC:I + CP:C(Cross-session persistence) → A2` 경로(`ASI06`)가 열릴 수 있는 점, ② 자율 실행 감사 로그(`audit.jsonl`)에 AIVSS `assessed_system`(`RH:N` 검증 유효 조건인 모델·하네스 버전) 식별자가 빠져 있는 점, ③ 커리어 사실·용어 검사기에 신규 표준명(`AIVSS`, `CVSS`, `SSVC`, `BOD`, `MAESTRO`, `MITRE ATLAS`)이 등록되어 있지 않은 점을 확인.
+- 작업:
+  - `core/storage.py` · `core/workflow.py` · `prompt_ui.py`: `Storage.add_lessons` 에 `active: bool = True` 추가. 웹 검색 결과/원문(`web`), 첨부 파일(`attachments`), 커리어 외부 수집 자료(`web_results`·`fetched`)가 포함된 실행에서 모델이 생성한 교훈은 `active=False` 로 격리 저장하고 자동 병합을 건너뛰어, 사람이 결과 화면(`▶ 다시 켜기`)이나 `📚 교훈 관리`에서 확인·활성화하기 전까지 다음 세션 프롬프트에 주입되지 않게 차단(`CP:C → CP:N`).
+  - `core/autonomy.py` · `scripts/run_autonomous.py`: 자율 실행 시 실제 호출된 모델 목록(`models`)과 현재 하네스 Git 커밋(`harness_commit`, 미확인 시 `"unknown"`)을 `run_end` 및 `approval_requested` 감사 로그 줄에 함께 기록.
+  - `core/career.py`: `NAME_PREFIX` 에 `AIVSS|CVSS|SSVC|BOD|ASI`, `TECH_TERMS` 에 `OWASP AIVSS`·`AIVSS`·`CVSS`·`SSVC`·`MAESTRO`·`MITRE ATLAS` 추가.
+- 테스트: 각 항목마다 실패 테스트 먼저 작성해 확인(`test_career.py`, `test_autonomy.py`·`test_governance.py`, `test_lessons_hardening.py`·`test_new_lesson_off.py`) → 구현 후 관련 테스트 통과 → `LANGGRAPH_STRICT_MSGPACK=true` 상태에서 Agent Office 전체 **1,676 통과 · 1 건너뜀**(실패 0).
+
 ## 누적 요약
 
 - **핵심 역량 키워드**: Multi-Agent System(Supervisor 패턴), LangGraph(Human-in-the-loop·interrupt·체크포인트), LangChain, LLM-as-a-Judge(심각도 등급·Best-of-N), Self-Correction, 평가 하네스(PRM/ORM), RLVR 응용 결정론적 검증, Multi-LLM Orchestration(OpenAI · Anthropic · Google · Upstage · 무료 모델 FreeLLMAPI · Claude 구독 CLI), 계층형 모델 거버넌스(팀원별 모델 선택·상하 관계 상한·대안 상한), 장애 대응(재시도·폴백·쿨다운), 동시성(의존성 스케줄링·provider 세마포어), 멀티모달(비전·오디오 이해), 생성 오디오(Gemini Lyria) + DSP 후처리(pedalboard·LUFS), CAD/BIM(shapely·ezdxf·trimesh·IFC), 제약 최적화(OR-Tools CP-SAT), Prompt Engineering(Desired State·CoT·Few-shot), Streamlit, Git 자동화, LLM 비용 관측(토큰·추정 비용·키별 집계), 설정 기반(Config-driven) 설계, pytest 모의 모델 테스트
